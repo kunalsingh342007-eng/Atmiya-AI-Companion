@@ -1393,6 +1393,11 @@ async function startServer() {
         message: '3D model asset not found at /models/' + relPath,
       });
     }
+    if (resolved.endsWith('.glb')) {
+      res.setHeader('Content-Type', 'model/gltf-binary');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+    }
     next();
   });
 

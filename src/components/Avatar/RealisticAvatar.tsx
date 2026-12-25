@@ -178,6 +178,203 @@ class AvatarErrorBoundary extends Component<
   }
 }
 
+// Reactive detector for Tailwind 'dark' class on <html> so 3D exposure & VRoid materials match the room theme
+const useIsDarkTheme = (): boolean => {
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    if (typeof document === 'undefined') return true;
+    return document.documentElement.classList.contains('dark');
+  });
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const sync = () => setIsDark(root.classList.contains('dark'));
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
+
+  return isDark;
+};
+
+type VroidMaterialKind =
+  | 'face-skin'
+  | 'eye-white'
+  | 'eye-overlay'
+  | 'eye-highlight'
+  | 'hair'
+  | 'top-light'
+  | 'dark-cloth';
+
+const classifyVroidMaterial = (name: string): VroidMaterialKind => {
+  if (/EyeHighlight/i.test(name)) return 'eye-highlight';
+  if (/EyeIris|FaceBrow|FaceEyeline/i.test(name)) return 'eye-overlay';
+  if (/EyeWhite/i.test(name)) return 'eye-white';
+  if (/FaceMouth|Face_00_SKIN|Body_00_SKIN|_SKIN|_Face/i.test(name)) return 'face-skin';
+  if (/Hair/i.test(name)) return 'hair';
+  if (/Bottoms|Shoes/i.test(name)) return 'dark-cloth';
+  return 'top-light';
+};
+
+const applyVroidMaterialTone = (mat: THREE.Material, kind: VroidMaterialKind, isDark: boolean) => {
+  if (mat instanceof THREE.MeshStandardMaterial) {
+    switch (kind) {
+      case 'face-skin':
+        mat.color.set(isDark ? '#a8968b' : '#c2b0a4');
+        mat.emissive.set(isDark ? '#ffece0' : '#fff1e6');
+        mat.emissiveIntensity = isDark ? 0.36 : 0.44;
+        mat.envMapIntensity = 0.1;
+        break;
+      case 'eye-white':
+        mat.color.set(isDark ? '#9e928b' : '#bcb0a8');
+        mat.emissive.set(isDark ? '#fff2ea' : '#fff6f0');
+        mat.emissiveIntensity = isDark ? 0.4 : 0.48;
+        mat.envMapIntensity = 0.08;
+        break;
+      case 'hair':
+        mat.color.set(isDark ? '#c4b6ae' : '#dcd0c8');
+        mat.emissive.set('#2c1c1c');
+        mat.emissiveIntensity = isDark ? 0.12 : 0.08;
+        mat.envMapIntensity = 0.16;
+        break;
+      case 'dark-cloth':
+        mat.color.set(isDark ? '#d2c8c2' : '#e6ddd6');
+        mat.emissive.set('#1f1a1c');
+        mat.emissiveIntensity = isDark ? 0.1 : 0.06;
+        mat.envMapIntensity = 0.14;
+        break;
+      case 'top-light':
+      default:
+        mat.color.set(isDark ? '#b8a99e' : '#d4c8bd');
+        mat.emissive.set('#2a211d');
+        mat.emissiveIntensity = isDark ? 0.1 : 0.06;
+        mat.envMapIntensity = 0.14;
+        break;
+    }
+    mat.needsUpdate = false;
+  } else if (mat instanceof THREE.MeshBasicMaterial) {
+    if (kind === 'eye-highlight') {
+      mat.color.set(isDark ? '#d8ccc5' : '#eee6e0');
+    } else if (kind === 'eye-overlay') {
+      mat.color.set(isDark ? '#bfb3ac' : '#ded5cf');
+    }
+  }
+};
+
+// Keep WebGL renderer exposure synchronized with the active theme
+const ToneMappingSync: React.FC<{ exposure: number }> = ({ exposure }) => {
+  const { gl, invalidate } = useThree();
+  useEffect(() => {
+    gl.toneMappingExposure = exposure;
+    invalidate();
+  }, [gl, exposure, invalidate]);
+  return null;
+};
+
+// Single-flight in-memory cache so the GLB is fetched once with automatic retry instead of
+// running a canceled Range preflight followed by a separate unguarded useGLTF download.
+const glbBlobUrlCache = new Map<string, string>();
+const glbInFlightPromises = new Map<string, Promise<string>>();
+
+const clearGlbBlobCache = (modelUrl: string): void => {
+  glbInFlightPromises.delete(modelUrl);
+  const existing = glbBlobUrlCache.get(modelUrl);
+  if (existing) {
+    glbBlobUrlCache.delete(modelUrl);
+    if (existing.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(existing);
+      } catch {
+        // ignore revoke errors
+      }
+    }
+  }
+};
+
+const fetchGlbBlobUrlWithRetry = async (modelUrl: string): Promise<string> => {
+  const cached = glbBlobUrlCache.get(modelUrl);
+  if (cached) return cached;
+
+  const existingPromise = glbInFlightPromises.get(modelUrl);
+  if (existingPromise) return existingPromise;
+
+  const loadPromise = (async () => {
+    const maxAttempts = 3;
+    const retryDelaysMs = [350, 900];
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const res = await fetch(modelUrl, {
+          method: 'GET',
+          credentials: 'same-origin',
+        });
+        const contentType = res.headers.get('content-type') || '';
+
+        // Fail fast on deterministic client errors / HTML SPA fallback
+        if (res.status === 404 || contentType.includes('text/html')) {
+          throw Object.assign(new Error(`3D GLB not found at ${modelUrl}.`), {
+            nonRetryable: true,
+            isMissing: true,
+          });
+        }
+        if (!res.ok) {
+          const err = new Error(`Failed to fetch ${modelUrl} (HTTP ${res.status}).`);
+          if (res.status >= 400 && res.status < 500) {
+            throw Object.assign(err, { nonRetryable: true });
+          }
+          throw err;
+        }
+
+        const buffer = await res.arrayBuffer();
+        if (buffer.byteLength < 12) {
+          throw Object.assign(
+            new Error(`File at ${modelUrl} is empty or truncated.`),
+            { nonRetryable: true }
+          );
+        }
+        const magicBytes = new Uint8Array(buffer, 0, 4);
+        const magic = String.fromCharCode(...magicBytes);
+        if (magic !== 'glTF') {
+          throw Object.assign(
+            new Error(`File at ${modelUrl} is not a valid binary .glb asset.`),
+            { nonRetryable: true }
+          );
+        }
+
+        const blob = new Blob([buffer], { type: 'model/gltf-binary' });
+        const blobUrl = URL.createObjectURL(blob);
+        glbBlobUrlCache.set(modelUrl, blobUrl);
+        return blobUrl;
+      } catch (err) {
+        lastError = err;
+        const typedErr = err as { nonRetryable?: boolean };
+        if (typedErr?.nonRetryable) {
+          throw err;
+        }
+        if (attempt < maxAttempts - 1) {
+          const delay = retryDelaysMs[attempt] ?? 900;
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, delay);
+          });
+        }
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`Unable to fetch ${modelUrl}`);
+  })();
+
+  glbInFlightPromises.set(modelUrl, loadPromise);
+  try {
+    return await loadPromise;
+  } finally {
+    glbInFlightPromises.delete(modelUrl);
+  }
+};
+
 // Zero-dependency procedural studio IBL environment map
 const StudioEnvironment: React.FC = () => {
   const { gl, scene } = useThree();
@@ -240,6 +437,7 @@ const DEFAULT_CAMERA_PRESETS: CameraPresetBoundsMap = {
 
 interface GlbModelSceneProps {
   modelUrl: string;
+  loadUrl: string;
   state: AvatarState;
   unifiedState?: UnifiedAnimationState;
   emotion: AvatarEmotion;
@@ -253,6 +451,7 @@ interface GlbModelSceneProps {
   presentationMode: BodyPresentationMode;
   rigRuntimeRef: React.MutableRefObject<RigAnimationRuntime>;
   prefersReducedMotion: boolean;
+  isDarkTheme: boolean;
   onInspected: (report: GlbInspectionReport) => void;
   onPresetsReady: (presets: CameraPresetBoundsMap) => void;
   onArmGestureStateChange?: (gesture: ArmGestureName) => void;
@@ -260,6 +459,7 @@ interface GlbModelSceneProps {
 
 const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
   modelUrl,
+  loadUrl,
   state,
   unifiedState,
   emotion,
@@ -273,11 +473,12 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
   presentationMode,
   rigRuntimeRef,
   prefersReducedMotion,
+  isDarkTheme,
   onInspected,
   onPresetsReady,
   onArmGestureStateChange,
 }) => {
-  const gltf = useGLTF(modelUrl, true, true);
+  const gltf = useGLTF(loadUrl, false, false);
   const { invalidate } = useThree();
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
   const clipActionsRef = useRef<{
@@ -304,6 +505,8 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     const materialsSet = new Set<string>();
     const bonesSet = new Set<string>();
 
+    const tunedVroidMaterials: Array<{ mat: THREE.Material; kind: VroidMaterialKind }> = [];
+
     sceneRoot.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -323,19 +526,68 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
           skinned.frustumCulled = false;
         }
 
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const mats: THREE.Material[] = Array.isArray(mesh.material)
+          ? mesh.material
+          : [mesh.material];
+        const isArrayMat = Array.isArray(mesh.material);
         let hasAlphaBlend = false;
-        mats.forEach((mat) => {
-          if (mat) {
-            materialsSet.add(mat.name || mat.type);
-            if ('envMapIntensity' in mat) {
-              (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.56;
-            }
-            if (mat.transparent && !(mat.alphaTest > 0)) {
-              hasAlphaBlend = true;
-            }
+        const replacedMats: THREE.Material[] = mats.map((mat: THREE.Material) => {
+          if (!mat) return mat;
+          materialsSet.add(mat.name || mat.type);
+          if (mat.transparent && !(mat.alphaTest > 0)) {
+            hasAlphaBlend = true;
           }
+
+          // Upgrade VRoid KHR_materials_unlit MeshBasicMaterials once so the model responds softly to room lighting
+          // instead of glowing at full flat unlit brightness.
+          const existingKind = mat.userData?.__atmiyaVroidKind as VroidMaterialKind | undefined;
+          if (existingKind) {
+            tunedVroidMaterials.push({ mat, kind: existingKind });
+            return mat;
+          }
+
+          const isVroidUnlit =
+            mat instanceof THREE.MeshBasicMaterial &&
+            (/^(N00_|F00_|M00_)|EyeIris|EyeHighlight|EyeWhite|FaceBrow|FaceEyeline|FaceMouth|Face_00|Body_00|Tops_0|Bottoms_0|Shoes_0|Hair_0/i.test(
+              mat.name || ''
+            ) ||
+              /Face|Eye|Body|Tops|Bottoms|Shoes|HAIR/i.test(mesh.name || ''));
+
+          if (isVroidUnlit) {
+            const kind = classifyVroidMaterial(mat.name || mesh.name || '');
+            let nextMat: THREE.Material = mat;
+
+            if (kind !== 'eye-overlay' && kind !== 'eye-highlight') {
+              const std = new THREE.MeshStandardMaterial({
+                name: mat.name,
+                map: mat.map ?? null,
+                emissiveMap:
+                  kind === 'face-skin' || kind === 'eye-white' ? (mat.map ?? null) : null,
+                roughness: kind === 'hair' ? 0.85 : kind === 'face-skin' ? 0.96 : 0.94,
+                metalness: 0.0,
+                transparent: mat.transparent,
+                opacity: mat.opacity,
+                alphaTest: mat.alphaTest,
+                side: mat.side,
+                depthWrite: mat.depthWrite,
+                depthTest: mat.depthTest,
+              });
+              std.userData = { ...mat.userData, __atmiyaVroidKind: kind };
+              nextMat = std;
+            } else {
+              mat.userData = { ...mat.userData, __atmiyaVroidKind: kind };
+            }
+            tunedVroidMaterials.push({ mat: nextMat, kind });
+            return nextMat;
+          }
+
+          if ('envMapIntensity' in mat) {
+            (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.42;
+          }
+          return mat;
         });
+
+        mesh.material = isArrayMat ? replacedMats : replacedMats[0];
         if (hasAlphaBlend) {
           mesh.castShadow = false;
         }
@@ -482,8 +734,17 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
       clipRoles,
       idleClip,
       report,
+      tunedVroidMaterials,
     };
   }, [gltf, modelUrl]);
+
+  // Synchronize VRoid material brightness & warm shading whenever dark/light theme changes
+  useLayoutEffect(() => {
+    for (const entry of modelMetrics.tunedVroidMaterials) {
+      applyVroidMaterialTone(entry.mat, entry.kind, isDarkTheme);
+    }
+    invalidate();
+  }, [modelMetrics.tunedVroidMaterials, isDarkTheme, invalidate]);
 
   useLayoutEffect(() => {
     applyStaticRelaxedArmPose(modelMetrics.rig);
@@ -1483,6 +1744,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
   const hasExternalStageControls = Boolean(onChangeCameraPreset || onSetExpressionsOpen);
 
   const [assetStatus, setAssetStatus] = useState<'checking' | 'ready' | 'missing' | 'error'>('checking');
+  const [resolvedLoadUrl, setResolvedLoadUrl] = useState<string | null>(null);
   const [errorReason, setErrorReason] = useState<string>('');
   const [inspection, setInspection] = useState<GlbInspectionReport | null>(null);
   const [internalCameraPreset, setInternalCameraPreset] = useState<CameraPreset>('close-up');
@@ -1636,6 +1898,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
 
   const webglProbe = useMemo(() => probeWebGLCapabilities(), []);
   const isSoftwareGl = webglProbe.isSoftware;
+  const isDarkTheme = useIsDarkTheme();
   const effectiveEmotion = expressionsEnabled ? (previewEmotion ?? emotion) : 'neutral';
 
   useEffect(() => {
@@ -1668,101 +1931,76 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isStageControlsOpen, isExpressionPanelOpen]);
 
-  // Preflight check so missing GLB or unavailable WebGL degrades cleanly to 2D portrait fallback
+  // Single-flight binary GLB fetch with automatic retry so transient proxy drops do not fail the 3D scene
   useEffect(() => {
     let cancelled = false;
     if (!webglProbe.supported) {
       setAssetStatus('error');
+      setResolvedLoadUrl(null);
       setErrorReason('WebGL 3D acceleration is unavailable in this browser.');
       return;
     }
 
+    const cached = glbBlobUrlCache.get(modelUrl);
+    if (cached) {
+      setResolvedLoadUrl(cached);
+      setErrorReason('');
+      setAssetStatus('ready');
+      return;
+    }
+
     setAssetStatus('checking');
+    setResolvedLoadUrl(null);
     setErrorReason('');
 
-    const abortController = new AbortController();
-
-    fetch(modelUrl, {
-      method: 'GET',
-      headers: { Range: 'bytes=0-3' },
-      signal: abortController.signal,
-    })
-      .then(async (res) => {
+    fetchGlbBlobUrlWithRetry(modelUrl)
+      .then((blobUrl) => {
         if (cancelled) return;
-        const contentType = res.headers.get('content-type') || '';
-        if (!res.ok || contentType.includes('text/html')) {
-          void res.body?.cancel();
-          setAssetStatus('missing');
-          setErrorReason(`3D GLB not found at ${modelUrl}.`);
-          return;
-        }
-
-        let headerBytes: Uint8Array | null = null;
-        if (res.body && typeof res.body.getReader === 'function') {
-          const reader = res.body.getReader();
-          const collected = new Uint8Array(4);
-          let offset = 0;
-          try {
-            while (offset < 4) {
-              const { value, done } = await reader.read();
-              if (done || !value) break;
-              const take = Math.min(4 - offset, value.byteLength);
-              collected.set(value.subarray(0, take), offset);
-              offset += take;
-            }
-          } finally {
-            void reader.cancel();
-          }
-          headerBytes = collected.subarray(0, offset);
-        } else {
-          const buf = await res.arrayBuffer();
-          headerBytes = new Uint8Array(buf.slice(0, 4));
-        }
-
-        if (cancelled) return;
-        const magic = headerBytes ? String.fromCharCode(...headerBytes) : '';
-        if (headerBytes && headerBytes.byteLength >= 4 && magic !== 'glTF') {
-          setAssetStatus('error');
-          setErrorReason(`File at ${modelUrl} is not a valid binary .glb asset.`);
-          return;
-        }
+        setResolvedLoadUrl(blobUrl);
         setAssetStatus('ready');
       })
       .catch((err) => {
-        if (cancelled || err?.name === 'AbortError') return;
-        setAssetStatus('error');
+        if (cancelled) return;
+        const isMissing = Boolean((err as { isMissing?: boolean })?.isMissing);
+        setAssetStatus(isMissing ? 'missing' : 'error');
+        setResolvedLoadUrl(null);
         setErrorReason(err?.message || `Unable to fetch ${modelUrl}`);
       });
 
     return () => {
       cancelled = true;
-      abortController.abort();
     };
   }, [modelUrl, retryCounter, webglProbe.supported]);
 
   const handleRetry = () => {
+    const cached = glbBlobUrlCache.get(modelUrl);
+    if (cached) {
+      useGLTF.clear(cached);
+    }
     useGLTF.clear(modelUrl);
+    clearGlbBlobCache(modelUrl);
+    setResolvedLoadUrl(null);
     setContextLost(false);
     setRetryCounter((c) => c + 1);
   };
 
-  // Rim light color driven by companion state (must be called before any early return)
+  // Rim light color driven by companion state (softened warm tone on idle to match the cozy anime room)
   const rimLightColor = useMemo(() => {
     switch (state) {
       case 'listening':
-        return '#22d3ee';
+        return '#67c8d6';
       case 'thinking':
-        return '#fbbf24';
+        return '#f5c478';
       case 'preparing_audio':
-        return '#38bdf8';
+        return '#93c5eb';
       case 'speaking':
-        return '#60a5fa';
+        return '#e8b39a';
       case 'error':
-        return '#f43f5e';
+        return '#e17a87';
       default:
-        return config?.accentColor || '#3b82f6';
+        return isDarkTheme ? '#e0b8a4' : '#f2dccb';
     }
-  }, [state, config?.accentColor]);
+  }, [state, isDarkTheme]);
 
   // Fallback to 2D portrait avatar cleanly when GLB is missing, errors, or WebGL context drops
   if (assetStatus === 'missing' || assetStatus === 'error' || contextLost) {
@@ -2017,7 +2255,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
               }
         }
       >
-        {assetStatus === 'checking' ? (
+        {assetStatus === 'checking' || !resolvedLoadUrl ? (
           <StageLoadingPlaceholder label="Loading 3D Companion..." sublabel="Checking avatar model" />
         ) : (
           <AvatarErrorBoundary
@@ -2041,7 +2279,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                   antialias: !isSoftwareGl,
                   powerPreference: 'high-performance',
                   toneMapping: THREE.ACESFilmicToneMapping,
-                  toneMappingExposure: 0.94,
+                  toneMappingExposure: isDarkTheme ? 0.84 : 0.9,
                 }}
                 className="w-full h-full block"
               >
@@ -2049,12 +2287,19 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                   onContextLost={() => setContextLost(true)}
                   onContextRestored={() => setContextLost(false)}
                 />
+                <ToneMappingSync exposure={isDarkTheme ? 0.84 : 0.9} />
                 <StudioEnvironment />
-                <hemisphereLight args={['#e8eefc', '#1d2436', 0.5]} />
+                <hemisphereLight
+                  args={[
+                    isDarkTheme ? '#ebd9cd' : '#fbf3e8',
+                    isDarkTheme ? '#2d2326' : '#4f4138',
+                    isDarkTheme ? 0.48 : 0.62,
+                  ]}
+                />
                 <directionalLight
                   position={[2.4, 2.4, 2.8]}
-                  intensity={1.16}
-                  color="#fff1de"
+                  intensity={isDarkTheme ? 0.95 : 1.12}
+                  color={isDarkTheme ? '#ffdcb8' : '#ffefd6'}
                   castShadow={!isSoftwareGl}
                   shadow-mapSize-width={1024}
                   shadow-mapSize-height={1024}
@@ -2067,11 +2312,20 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                   shadow-bias={-0.0004}
                   shadow-normalBias={0.02}
                 />
-                <directionalLight position={[-2.4, 1.7, 2.0]} intensity={0.46} color="#bae6fd" />
-                <directionalLight position={[0, 2.2, -2.5]} intensity={0.95} color={rimLightColor} />
+                <directionalLight
+                  position={[-2.4, 1.7, 2.0]}
+                  intensity={isDarkTheme ? 0.28 : 0.38}
+                  color={isDarkTheme ? '#c9bfd4' : '#e4d6ca'}
+                />
+                <directionalLight
+                  position={[0, 2.2, -2.5]}
+                  intensity={isDarkTheme ? 0.55 : 0.52}
+                  color={rimLightColor}
+                />
 
                 <GlbModelScene
                   modelUrl={modelUrl}
+                  loadUrl={resolvedLoadUrl || modelUrl}
                   state={state}
                   unifiedState={unifiedState}
                   emotion={effectiveEmotion}
@@ -2085,6 +2339,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                   presentationMode={cameraPreset}
                   rigRuntimeRef={rigRuntimeRef}
                   prefersReducedMotion={prefersReducedMotion}
+                  isDarkTheme={isDarkTheme}
                   onInspected={handleInspected}
                   onPresetsReady={handlePresetsReady}
                   onArmGestureStateChange={handleArmGestureStateChange}
