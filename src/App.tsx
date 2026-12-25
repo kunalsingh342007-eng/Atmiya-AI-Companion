@@ -12,24 +12,21 @@ import {
   RoomConfig,
   SystemStatus,
   UnifiedAnimationState,
-  UserMemory,
   UserProfile,
 } from './types/companion';
 import { DEFAULT_ROOM_CONFIG, storage } from './services/storage';
 import { api } from './services/api';
 import { speechService } from './services/speech';
 import { playGameSound } from './services/gameAudio';
+import { voiceDiagnostics } from './utils/voiceDiagnostics';
 
-// Shell, Onboarding & Primary Screens
+// Shell, Onboarding & Primary Screens (4 Primary Navigation Sections)
 import { GameShell } from './components/Game/GameShell';
 import { OnboardingFlow } from './components/Onboarding/OnboardingFlow';
 import { HomeScreen } from './components/Home/HomeScreen';
 import { HistoryScreen } from './components/History/HistoryScreen';
-import { LearningScreen } from './components/Learning/LearningScreen';
 import { GameHub } from './components/Play/GameHub';
-import { WardrobeScreen } from './components/Wardrobe/WardrobeScreen';
-import { MemoriesScreen } from './components/Memory/MemoriesScreen';
-import { SettingsScreen } from './components/Settings/SettingsScreen';
+import { SettingsScreen, SettingsSectionId } from './components/Settings/SettingsScreen';
 
 // Companion Controllers & Drawers
 import {
@@ -52,10 +49,13 @@ import { ToastBanner } from './components/Layout/ToastBanner';
 import { UnsavedChangesDialog } from './components/Layout/UnsavedChangesDialog';
 import { useSystemPreferences } from './hooks/useSystemPreferences';
 import { useToast } from './hooks/useToast';
+import { pathnameForTab, resolveTabFromPathname } from './utils/navigation';
 
 export default function App() {
-  // Navigation & Game Progression State
-  const [activeTab, setActiveTab] = useState<ActiveNavTab>('home');
+  // Navigation & Game Progression State (synced with URL pathname for direct-route refresh)
+  const [activeTab, setActiveTab] = useState<ActiveNavTab>(() =>
+    typeof window !== 'undefined' ? resolveTabFromPathname(window.location.pathname) : 'home'
+  );
   const [progress, setProgress] = useState<GameProgress>(() => storage.getProgress());
   const [showFirstTimeHint, setShowFirstTimeHint] = useState<boolean>(
     () => !storage.isHomeHintDismissed()
@@ -71,7 +71,6 @@ export default function App() {
   const [themePreviewOverride, setThemePreviewOverride] = useState<'auto' | 'dark' | 'light' | null>(null);
   const [conversations, setConversations] = useState<ConversationSession[]>(storage.getConversations());
   const [activeConvId, setActiveConvId] = useState<string | null>(storage.getActiveConversationId());
-  const [memories, setMemories] = useState<UserMemory[]>(storage.getMemories());
   const [systemStatus, setSystemStatus] = useState<SystemStatus>({
     isKeyConfigured: false,
     model: 'gemini-4-hydrogen',
@@ -102,7 +101,6 @@ export default function App() {
   const [chatError, setChatError] = useState<string | null>(null);
   const [isThinking, setIsThinking] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [suggestedMemory, setSuggestedMemory] = useState<string | null>(null);
   const { toastMessage, showToast } = useToast();
   const prefersReducedMotion = useSystemPreferences(settings.theme, themePreviewOverride);
   const [glbInspection, setGlbInspection] = useState<GlbInspectionReport | null>(null);
@@ -116,7 +114,7 @@ export default function App() {
   const [isExpressionsOpen, setIsExpressionsOpen] = useState<boolean>(false);
   const [speechPlan, setSpeechPlan] = useState<SpeechGesturePlan | null>(null);
 
-  // Phase 4: Preserved Drafts & Unsaved Changes Guard
+  // Preserved Drafts, Settings Deep-Link & Unsaved Changes Guard
   const [draftsBySession, setDraftsBySession] = useState<Record<string, string>>({});
   const [wardrobeDraftAvatar, setWardrobeDraftAvatar] = useState<AvatarAppearanceConfig>(
     settings.avatarConfig
@@ -124,12 +122,20 @@ export default function App() {
   const [wardrobeDraftRoom, setWardrobeDraftRoom] = useState<RoomConfig>(
     settings.roomConfig ?? DEFAULT_ROOM_CONFIG
   );
-  const [hasUnsavedMemoryDraft, setHasUnsavedMemoryDraft] = useState(false);
+  const [settingsNavRequest, setSettingsNavRequest] = useState<{
+    section: SettingsSectionId;
+    openCustomizer?: boolean;
+    nonce: number;
+  } | null>(null);
   const [pendingNavTab, setPendingNavTab] = useState<ActiveNavTab | null>(null);
+  const [hasUnsavedSettingsTab, setHasUnsavedSettingsTab] = useState(false);
+  const [activeReplayMessageId, setActiveReplayMessageId] = useState<string | null>(null);
 
   const [micPermission, refreshMicPermission, markMicDenied] = useMicrophonePermission();
 
   const speechTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestRecognizedTranscriptRef = useRef<string>('');
+  const manualStopListeningRef = useRef<boolean>(false);
   const bubbleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingGreetingAudioCleanupRef = useRef<(() => void) | null>(null);
   const isProcessingRef = useRef<boolean>(false);
@@ -141,15 +147,18 @@ export default function App() {
 
   const isSoundEnabled = settings.voiceEngine !== 'none' && settings.autoSpeakResponse;
 
+  const lastSpeechEndAtRef = useRef<number | undefined>(undefined);
+
   useEffect(() => {
     avatarStateRef.current = avatarState;
   }, [avatarState]);
 
-  // Keep React view state synchronized with the UnifiedAnimationController
+  // Single source of truth: keep React view state + ref synchronized strictly from UnifiedAnimationController
   useEffect(() => {
     const ctrl = animControllerRef.current;
     if (!ctrl) return;
     const unsub = ctrl.subscribe((snap) => {
+      avatarStateRef.current = snap.avatarState;
       setUnifiedState(snap.unifiedState);
       setAvatarState(snap.avatarState);
       setCompanionEmotion(snap.emotion);
@@ -182,6 +191,7 @@ export default function App() {
     }
     isProcessingRef.current = false;
     setIsThinking(false);
+    setActiveReplayMessageId(null);
   }, [cancelPendingGreetingAudio]);
 
   // 1. Initial Load
@@ -278,35 +288,65 @@ export default function App() {
   );
 
   const executeSelectTab = useCallback(
-    (tab: ActiveNavTab) => {
+    (tab: ActiveNavTab, options: { syncHistory?: boolean } = {}) => {
       if (tab !== 'home' && avatarStateRef.current === 'listening') {
+        manualStopListeningRef.current = true;
+        latestRecognizedTranscriptRef.current = '';
         if (speechTimeoutRef.current) {
           clearTimeout(speechTimeoutRef.current);
           speechTimeoutRef.current = null;
         }
         speechService.stopRecognition();
         animControllerRef.current?.returnToIdle();
-        setAvatarState('idle');
       }
       if (tab !== 'home') {
         setIsChatDrawerOpen(false);
         setIsSidebarOpen(false);
+      }
+      if (tab !== 'settings') {
+        setHasUnsavedSettingsTab(false);
+      }
+      if (options.syncHistory !== false && typeof window !== 'undefined') {
+        const targetPath = pathnameForTab(tab);
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({ tab }, '', targetPath);
+        }
       }
       setActiveTab(tab);
     },
     []
   );
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const targetInitial = pathnameForTab(activeTab);
+    if (window.location.pathname !== targetInitial) {
+      window.history.replaceState({ tab: activeTab }, '', targetInitial);
+    }
+    const onPopState = () => {
+      const nextTab = resolveTabFromPathname(window.location.pathname);
+      executeSelectTab(nextTab, { syncHistory: false });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [executeSelectTab]);
+
   const handleSelectTab = (tab: ActiveNavTab) => {
     if (tab === activeTab) return;
-    if (
-      (activeTab === 'wardrobe' && hasUnsavedWardrobeChanges) ||
-      (activeTab === 'memories' && hasUnsavedMemoryDraft)
-    ) {
+    if (activeTab === 'settings' && (hasUnsavedWardrobeChanges || hasUnsavedSettingsTab)) {
       setPendingNavTab(tab);
       return;
     }
     executeSelectTab(tab);
+  };
+
+  const openSettingsSection = (section: SettingsSectionId, openCustomizer = false) => {
+    setSettingsNavRequest((prev) => ({
+      section,
+      openCustomizer,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    executeSelectTab('settings');
   };
 
   const startListeningTurn = (allowAutoUnmute = false) => {
@@ -316,7 +356,7 @@ export default function App() {
       setIsMicMuted(false);
     }
 
-    if (!speechService.isRecognitionSupported()) {
+    if (!speechService.isAnyVoiceInputSupported()) {
       const msg = 'Voice input is not supported in this browser — type your message below.';
       setVoiceError(msg);
       animControllerRef.current?.setError();
@@ -325,7 +365,7 @@ export default function App() {
     }
 
     dismissHint();
-    cancelPendingGreetingAudio();
+    cancelActiveTurn();
     const epochAtStart = turnEpochRef.current;
     setPreviewEmotion(null);
     setVoiceError(null);
@@ -338,14 +378,97 @@ export default function App() {
       force: true,
       source: 'voice',
     });
-    setAvatarState('listening');
     setUserTranscript('');
+
+    // Prefer native SpeechRecognition when available; fall back cleanly to Web Audio VAD + MediaRecorder -> /api/transcribe
+    if (!speechService.isRecognitionSupported()) {
+      manualStopListeningRef.current = false;
+      const vadAbort = new AbortController();
+      activeAbortRef.current = vadAbort;
+
+      void speechService.startVadRecordedCapture({
+        onRecordingStart: () => {
+          if (turnEpochRef.current !== epochAtStart) return;
+          refreshMicPermission();
+          setUserTranscript('Listening...');
+          animControllerRef.current?.dispatch({
+            animationState: 'listening',
+            emotion: 'neutral',
+            force: true,
+            source: 'voice',
+          });
+        },
+        onSpeechDetected: () => {
+          if (turnEpochRef.current !== epochAtStart) return;
+          setUserTranscript('Listening to you...');
+        },
+        onSilenceTimeout: () => {
+          if (turnEpochRef.current !== epochAtStart) return;
+          setUserTranscript('');
+          if (!isProcessingRef.current && !speechService.getIsSpeaking()) {
+            animControllerRef.current?.returnToIdle();
+          }
+        },
+        onError: (err) => {
+          if (turnEpochRef.current !== epochAtStart) return;
+          if (/denied|not-allowed|allow microphone/i.test(err)) {
+            markMicDenied();
+          } else {
+            refreshMicPermission();
+          }
+          setUserTranscript('');
+          setVoiceError(err);
+          animControllerRef.current?.setError();
+          showToast(err);
+        },
+        onAudioCaptured: async (audioBase64, mimeType) => {
+          if (turnEpochRef.current !== epochAtStart || manualStopListeningRef.current) return;
+          lastSpeechEndAtRef.current = performance.now();
+          setUserTranscript('Transcribing speech...');
+          setIsThinking(true);
+          animControllerRef.current?.dispatch({
+            animationState: 'thinking',
+            emotion: 'thinking',
+            force: true,
+            source: 'voice',
+          });
+          try {
+            const transcribed = await api.transcribeAudio(audioBase64, mimeType, vadAbort.signal);
+            if (turnEpochRef.current !== epochAtStart || vadAbort.signal.aborted) return;
+            setIsThinking(false);
+            const cleanText = transcribed.trim();
+            if (cleanText.length >= 2) {
+              setUserTranscript(cleanText);
+              await handleSendMessage(cleanText);
+            } else {
+              setUserTranscript('');
+              animControllerRef.current?.returnToIdle();
+            }
+          } catch (err: any) {
+            if (err?.name === 'AbortError' || turnEpochRef.current !== epochAtStart) return;
+            setIsThinking(false);
+            setUserTranscript('');
+            const errMsg = err?.message || 'Could not transcribe recorded speech.';
+            setVoiceError(errMsg);
+            animControllerRef.current?.setError();
+            showToast(errMsg);
+          } finally {
+            if (activeAbortRef.current === vadAbort) {
+              activeAbortRef.current = null;
+            }
+          }
+        },
+      });
+      return;
+    }
 
     const langLocale: 'hi-IN' | 'en-IN' = settings.language === 'hi' ? 'hi-IN' : 'en-IN';
 
     const started = speechService.startRecognition(langLocale, {
       onStart: () => {
         if (turnEpochRef.current !== epochAtStart) return;
+        manualStopListeningRef.current = false;
+        latestRecognizedTranscriptRef.current = '';
         setVoiceError(null);
         refreshMicPermission();
         animControllerRef.current?.dispatch({
@@ -354,24 +477,39 @@ export default function App() {
           force: true,
           source: 'voice',
         });
-        setAvatarState('listening');
       },
-      onResult: (transcript, _isFinal) => {
+      onResult: (transcript, isFinal) => {
         if (turnEpochRef.current !== epochAtStart) return;
+        const cleanTranscript = transcript.trim();
+        latestRecognizedTranscriptRef.current = cleanTranscript;
         setUserTranscript(transcript);
 
         if (speechTimeoutRef.current) {
           clearTimeout(speechTimeoutRef.current);
+          speechTimeoutRef.current = null;
         }
 
+        // Ignore ultra-short accidental noise triggers (< 2 chars)
+        if (cleanTranscript.length < 2) return;
+        const debounceMs = isFinal ? 450 : 1250;
         speechTimeoutRef.current = setTimeout(() => {
-          if (turnEpochRef.current === epochAtStart && transcript.trim() && !isProcessingRef.current) {
-            handleSendMessage(transcript.trim());
+          speechTimeoutRef.current = null;
+          const pending = latestRecognizedTranscriptRef.current.trim();
+          if (
+            turnEpochRef.current === epochAtStart &&
+            pending.length >= 2 &&
+            !manualStopListeningRef.current &&
+            !isProcessingRef.current
+          ) {
+            lastSpeechEndAtRef.current = performance.now();
+            latestRecognizedTranscriptRef.current = '';
+            handleSendMessage(pending);
           }
-        }, 1300);
+        }, debounceMs);
       },
       onError: (err) => {
         if (turnEpochRef.current !== epochAtStart) return;
+        latestRecognizedTranscriptRef.current = '';
         if (/denied|not-allowed|allow microphone/i.test(err)) {
           markMicDenied();
         } else {
@@ -387,9 +525,24 @@ export default function App() {
       },
       onEnd: () => {
         if (turnEpochRef.current !== epochAtStart) return;
+        const pending = latestRecognizedTranscriptRef.current.trim();
+        if (
+          pending.length >= 2 &&
+          !manualStopListeningRef.current &&
+          !isProcessingRef.current &&
+          !speechService.getIsSpeaking()
+        ) {
+          if (speechTimeoutRef.current) {
+            clearTimeout(speechTimeoutRef.current);
+            speechTimeoutRef.current = null;
+          }
+          lastSpeechEndAtRef.current = performance.now();
+          latestRecognizedTranscriptRef.current = '';
+          handleSendMessage(pending);
+          return;
+        }
         if (!isProcessingRef.current && !speechService.getIsSpeaking() && avatarStateRef.current === 'listening') {
           animControllerRef.current?.returnToIdle();
-          setAvatarState('idle');
         }
       },
     });
@@ -403,28 +556,37 @@ export default function App() {
   };
 
   const stopListeningTurn = () => {
+    manualStopListeningRef.current = true;
+    latestRecognizedTranscriptRef.current = '';
     if (speechTimeoutRef.current) {
       clearTimeout(speechTimeoutRef.current);
       speechTimeoutRef.current = null;
     }
     speechService.stopRecognition();
     animControllerRef.current?.returnToIdle();
-    setAvatarState('idle');
   };
 
   const handleToggleListen = () => {
     if (isProcessingRef.current) return;
-    if (avatarState === 'speaking') {
+    if (avatarState === 'speaking' || avatarState === 'preparing_audio') {
+      cancelActiveTurn();
       speechService.stopSpeaking();
       setIsSpeaking(false);
     }
     if (avatarState === 'listening') {
-      if (userTranscript.trim()) {
-        handleSendMessage(userTranscript.trim());
+      const pending = (latestRecognizedTranscriptRef.current || userTranscript).trim();
+      if (pending) {
+        if (speechTimeoutRef.current) {
+          clearTimeout(speechTimeoutRef.current);
+          speechTimeoutRef.current = null;
+        }
+        latestRecognizedTranscriptRef.current = '';
+        handleSendMessage(pending);
       } else {
         stopListeningTurn();
       }
     } else {
+      manualStopListeningRef.current = false;
       startListeningTurn(true);
     }
   };
@@ -433,6 +595,7 @@ export default function App() {
     setVoiceError(null);
     animControllerRef.current?.returnToIdle();
     refreshMicPermission();
+    manualStopListeningRef.current = false;
     startListeningTurn(true);
   };
 
@@ -450,11 +613,14 @@ export default function App() {
 
   const handleToggleSound = () => {
     if (isSoundEnabled) {
+      cancelActiveTurn();
       speechService.stopSpeaking();
       setIsSpeaking(false);
-      if (avatarStateRef.current === 'speaking') {
+      if (
+        avatarStateRef.current === 'speaking' ||
+        avatarStateRef.current === 'preparing_audio'
+      ) {
         animControllerRef.current?.returnToIdle();
-        setAvatarState('idle');
       }
       const updated = { ...settings, autoSpeakResponse: false };
       handleSaveSettings(updated, 'Sound & voice replies muted');
@@ -485,8 +651,6 @@ export default function App() {
     setIsSpeaking(false);
     setVoiceError(null);
     setChatError(null);
-    setAvatarState('idle');
-    setCompanionEmotion('neutral');
     setUserTranscript('');
     showToast('Turn reset');
   };
@@ -555,14 +719,12 @@ export default function App() {
                   force: true,
                   source: 'app-open',
                 });
-                setAvatarState('speaking');
                 setIsSpeaking(true);
               },
               onEnd: () => {
                 if (turnEpochRef.current !== epochAtVoice) return;
                 setIsSpeaking(false);
                 ctrl.finishAppOpenSpeech();
-                setAvatarState('idle');
               },
               onBlocked: () => {
                 // Respect browser autoplay security: keep visual greeting + queue speech for first user gesture
@@ -593,14 +755,12 @@ export default function App() {
                           force: true,
                           source: 'app-open',
                         });
-                        setAvatarState('speaking');
                         setIsSpeaking(true);
                       },
                       onEnd: () => {
                         if (turnEpochRef.current !== deferredEpoch) return;
                         setIsSpeaking(false);
                         ctrl.finishAppOpenSpeech();
-                        setAvatarState('idle');
                       },
                     }
                   );
@@ -647,7 +807,7 @@ export default function App() {
     if (isProcessingRef.current || speechService.getIsSpeaking()) return;
 
     dismissHint();
-    cancelPendingGreetingAudio();
+    cancelActiveTurn();
     playGameSound('tap', isSoundEnabled);
     setAiSpokenText(line);
     showSpeechBubble(line);
@@ -655,7 +815,7 @@ export default function App() {
     const { progress: nextProg, newlyUnlockedRooms } = storage.recordInteraction(activityLabel, 5);
     setProgress(nextProg);
     if (newlyUnlockedRooms.length > 0) {
-      showToast('New room theme unlocked in Wardrobe!');
+      showToast('New room theme unlocked in Settings → Appearance!');
     }
 
     const ctrl = animControllerRef.current;
@@ -679,15 +839,17 @@ export default function App() {
           if (turnEpochRef.current !== reactionEpoch) return;
           setIsSpeaking(false);
           ctrl?.endSpeechSession();
-          ctrl?.returnToIdle(speechReqId);
-          setAvatarState('idle');
+          if (explicitState === 'greeting') {
+            ctrl?.finishGreetingSpeech(speechReqId);
+          } else {
+            ctrl?.returnToIdle(speechReqId);
+          }
         },
         () => {
           if (turnEpochRef.current !== reactionEpoch) return;
           const startRes = ctrl?.dispatch({
-            animationState: explicitState ?? 'speaking',
+            animationState: 'speaking',
             emotion,
-            gesture,
             intensity: 0.78,
             force: true,
             source: 'user-action',
@@ -701,7 +863,6 @@ export default function App() {
             speechRate: settings.speechRate,
             requestId: speechReqId,
           });
-          setAvatarState('speaking');
           setIsSpeaking(true);
         }
       );
@@ -711,7 +872,7 @@ export default function App() {
         emotion,
         gesture,
         intensity: 0.78,
-        durationMs: 2600,
+        durationMs: 2800,
         force: true,
         source: 'user-action',
       });
@@ -725,7 +886,196 @@ export default function App() {
       'Haanji! I am right here and listening whenever you are ready.',
     ];
     const picked = greetings[Math.floor(Math.random() * greetings.length)];
-    triggerCompanionReaction('smile', 'Greeted Ātmiya', picked, true, 'nod', 'greeting');
+    triggerCompanionReaction('smile', 'Greeted Ātmiya', picked, true, 'wave', 'greeting');
+  };
+
+  const speakReplyWithGeminiFallback = async (params: {
+    text: string;
+    voice: string;
+    language: CompanionSettings['language'];
+    speechRate: number;
+    voiceEngine: CompanionSettings['voiceEngine'];
+    myEpoch: number;
+    abortController: AbortController;
+    diagTurnId?: number;
+    onPlaybackStart: () => void;
+    onFinish: () => void;
+  }): Promise<void> => {
+    const {
+      text,
+      voice,
+      language,
+      speechRate,
+      voiceEngine,
+      myEpoch,
+      abortController,
+      diagTurnId,
+      onPlaybackStart,
+      onFinish,
+    } = params;
+
+    if (voiceEngine === 'gemini-native' && !api.isTtsInCooldown()) {
+      if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'ttsRequestStartAt');
+
+      // 1. Try progressive streaming PCM chunks (/api/tts/stream -> playPcmStream) for lowest first-audio latency
+      try {
+        const chunkStream = await api.streamTTS({ text, voice }, abortController.signal);
+        if (turnEpochRef.current !== myEpoch || abortController.signal.aborted) return;
+
+        let streamError: any = null;
+        let firstChunkSeen = false;
+        let chunkCount = 0;
+
+        async function* trackedChunks() {
+          for await (const c of chunkStream) {
+            chunkCount += 1;
+            yield c;
+          }
+        }
+
+        await speechService.playPcmStream(
+          trackedChunks(),
+          () => {
+            if (diagTurnId) {
+              voiceDiagnostics.mark(diagTurnId, 'playbackEndAt');
+              voiceDiagnostics.setMode(diagTurnId, 'gemini-stream-pcm', chunkCount);
+            }
+            onFinish();
+          },
+          (err) => {
+            streamError = err;
+          },
+          {
+            text,
+            lang: language,
+            rate: speechRate,
+            onFirstChunk: () => {
+              firstChunkSeen = true;
+              if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'firstAudioChunkAt');
+            },
+            onStart: () => {
+              if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
+              onPlaybackStart();
+            },
+          }
+        );
+
+        if (!streamError) return;
+        if (turnEpochRef.current !== myEpoch || abortController.signal.aborted) return;
+        // If playback already started and died mid-stream, drop cleanly to browser TTS without replaying from scratch
+        if (firstChunkSeen) {
+          throw streamError;
+        }
+      } catch (streamErr: any) {
+        if (streamErr?.name === 'AbortError' || turnEpochRef.current !== myEpoch) return;
+        const isQuotaError =
+          streamErr?.status === 429 ||
+          streamErr?.code === 'TTS_QUOTA_EXCEEDED' ||
+          streamErr?.code === 'TTS_QUOTA_COOLDOWN';
+        if (isQuotaError) {
+          if (!ttsQuotaNotifiedRef.current) {
+            ttsQuotaNotifiedRef.current = true;
+            showToast('Gemini voice quota reached — switched to browser voice.');
+          }
+          console.warn('Gemini TTS quota reached, using browser voice fallback.');
+          if (turnEpochRef.current !== myEpoch) return;
+          if (diagTurnId) voiceDiagnostics.setMode(diagTurnId, 'browser-tts');
+          speechService.speakWithBrowserTTS(
+            text,
+            language,
+            speechRate,
+            () => {
+              if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackEndAt');
+              onFinish();
+            },
+            () => {
+              if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
+              onPlaybackStart();
+            }
+          );
+          return;
+        }
+        // Stream unavailable / transient error -> fall through cleanly to unary WAV /api/tts
+      }
+
+      // 2. Fallback cleanly to unary WAV endpoint (/api/tts -> playWavAudio)
+      try {
+        const ttsRes = await api.generateTTS({ text, voice }, abortController.signal);
+        if (turnEpochRef.current !== myEpoch || abortController.signal.aborted) return;
+        if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'firstAudioChunkAt');
+
+        if (ttsRes.audioBase64) {
+          await speechService.playWavAudio(
+            ttsRes.audioBase64,
+            () => {
+              if (diagTurnId) {
+                voiceDiagnostics.mark(diagTurnId, 'playbackEndAt');
+                voiceDiagnostics.setMode(diagTurnId, 'gemini-wav', 1);
+              }
+              onFinish();
+            },
+            () => {
+              if (turnEpochRef.current !== myEpoch) return;
+              if (diagTurnId) voiceDiagnostics.setMode(diagTurnId, 'browser-tts');
+              speechService.speakWithBrowserTTS(
+                text,
+                language,
+                speechRate,
+                () => {
+                  if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackEndAt');
+                  onFinish();
+                },
+                () => {
+                  if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
+                  onPlaybackStart();
+                }
+              );
+            },
+            {
+              text,
+              lang: language,
+              rate: speechRate,
+              onStart: () => {
+                if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
+                onPlaybackStart();
+              },
+            }
+          );
+          return;
+        }
+      } catch (e: any) {
+        if (e?.name === 'AbortError' || turnEpochRef.current !== myEpoch) return;
+        const isQuotaError =
+          e?.status === 429 ||
+          e?.code === 'TTS_QUOTA_EXCEEDED' ||
+          e?.code === 'TTS_QUOTA_COOLDOWN';
+        if (isQuotaError) {
+          if (!ttsQuotaNotifiedRef.current) {
+            ttsQuotaNotifiedRef.current = true;
+            showToast('Gemini voice quota reached — switched to browser voice.');
+          }
+          console.warn('Gemini TTS quota reached, using browser voice fallback.');
+        } else {
+          console.warn('TTS playback error, trying browser fallback:', e?.message || e);
+        }
+      }
+    }
+
+    if (turnEpochRef.current !== myEpoch) return;
+    if (diagTurnId) voiceDiagnostics.setMode(diagTurnId, 'browser-tts');
+    speechService.speakWithBrowserTTS(
+      text,
+      language,
+      speechRate,
+      () => {
+        if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackEndAt');
+        onFinish();
+      },
+      () => {
+        if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
+        onPlaybackStart();
+      }
+    );
   };
 
   const handleSendMessage = async (text: string, options: { isRetry?: boolean } = {}) => {
@@ -737,6 +1087,9 @@ export default function App() {
     const myEpoch = turnEpochRef.current;
     const abortController = new AbortController();
     activeAbortRef.current = abortController;
+    const speechEndAt = lastSpeechEndAtRef.current;
+    lastSpeechEndAtRef.current = undefined;
+    const diagTurnId = voiceDiagnostics.startTurn(speechEndAt);
 
     setPreviewEmotion(null);
     setVoiceError(null);
@@ -755,7 +1108,6 @@ export default function App() {
       force: true,
       source: 'conversation',
     });
-    setAvatarState('thinking');
     setUserTranscript(trimmed);
     updateCurrentComposerDraft('');
 
@@ -789,11 +1141,11 @@ export default function App() {
     }
 
     try {
+      voiceDiagnostics.mark(diagTurnId, 'chatRequestStartAt');
       const response = await api.sendMessage(
         {
           message: trimmed,
           history: currentMsgs,
-          memories: settings.memoryEnabled ? memories : [],
           personality: settings.personality,
           language: settings.language,
           userName: settings.userName,
@@ -802,8 +1154,10 @@ export default function App() {
       );
 
       if (turnEpochRef.current !== myEpoch || abortController.signal.aborted) {
+        voiceDiagnostics.setMode(diagTurnId, 'cancelled');
         return;
       }
+      voiceDiagnostics.mark(diagTurnId, 'chatFirstResponseAt');
 
       const replyText = typeof response?.reply === 'string' ? response.reply.trim() : '';
       if (!replyText) {
@@ -835,16 +1189,13 @@ export default function App() {
       });
       setConversations(storage.getConversations());
 
-      if (response.memorySuggestion?.detected && settings.memoryEnabled) {
-        setSuggestedMemory(response.memorySuggestion.candidateText);
-      }
-
       setIsThinking(false);
       isProcessingRef.current = false;
 
       if (isSoundEnabled) {
-        // Show emotional expression calmly while TTS audio fetches/decodes; switch to 'speaking' only on actual audio start
+        // Hold calm emotional expression in explicit preparing_audio state while TTS fetches/decodes
         animControllerRef.current?.dispatch({
+          animationState: 'preparing_audio',
           emotion: replyEmotion,
           intensity: nextIntensity,
           gestureHint,
@@ -872,7 +1223,6 @@ export default function App() {
             speechRate: settings.speechRate,
             requestId: speechDispatchId,
           });
-          setAvatarState('speaking');
           setIsSpeaking(true);
         };
 
@@ -881,7 +1231,6 @@ export default function App() {
           setIsSpeaking(false);
           animControllerRef.current?.endSpeechSession();
           animControllerRef.current?.returnToIdle(speechDispatchId);
-          setAvatarState('idle');
 
           if (settings.handsFreeMode && !isMicMuted && activeTab === 'home') {
             setTimeout(() => {
@@ -892,72 +1241,20 @@ export default function App() {
           }
         };
 
-        if (settings.voiceEngine === 'gemini-native' && !api.isTtsInCooldown()) {
-          try {
-            const ttsRes = await api.generateTTS(
-              {
-                text: replyText,
-                voice: settings.selectedVoice || 'Kore',
-              },
-              abortController.signal
-            );
-
-            if (turnEpochRef.current !== myEpoch || abortController.signal.aborted) {
-              return;
-            }
-
-            if (ttsRes.audioBase64) {
-              await speechService.playWavAudio(
-                ttsRes.audioBase64,
-                onFinish,
-                () => {
-                  if (turnEpochRef.current !== myEpoch) return;
-                  speechService.speakWithBrowserTTS(
-                    replyText,
-                    settings.language,
-                    settings.speechRate,
-                    onFinish,
-                    onPlaybackStart
-                  );
-                },
-                {
-                  text: replyText,
-                  lang: settings.language,
-                  rate: settings.speechRate,
-                  onStart: onPlaybackStart,
-                }
-              );
-              return;
-            }
-          } catch (e: any) {
-            if (e?.name === 'AbortError' || turnEpochRef.current !== myEpoch) {
-              return;
-            }
-            const isQuotaError =
-              e?.status === 429 ||
-              e?.code === 'TTS_QUOTA_EXCEEDED' ||
-              e?.code === 'TTS_QUOTA_COOLDOWN';
-            if (isQuotaError) {
-              if (!ttsQuotaNotifiedRef.current) {
-                ttsQuotaNotifiedRef.current = true;
-                showToast('Gemini voice quota reached — switched to browser voice.');
-              }
-              console.warn('Gemini TTS quota reached, using browser voice fallback.');
-            } else {
-              console.warn('TTS playback error, trying browser fallback:', e?.message || e);
-            }
-          }
-        }
-
-        if (turnEpochRef.current !== myEpoch) return;
-        speechService.speakWithBrowserTTS(
-          replyText,
-          settings.language,
-          settings.speechRate,
+        await speakReplyWithGeminiFallback({
+          text: replyText,
+          voice: settings.selectedVoice || 'Kore',
+          language: settings.language,
+          speechRate: settings.speechRate,
+          voiceEngine: settings.voiceEngine,
+          myEpoch,
+          abortController,
+          diagTurnId,
+          onPlaybackStart,
           onFinish,
-          onPlaybackStart
-        );
+        });
       } else {
+        voiceDiagnostics.setMode(diagTurnId, 'silent');
         // Sound off: display resolved emotion pose & gesture cue briefly, then return cleanly to idle/neutral
         const silentGesture: AvatarGesture | undefined =
           gestureHint === 'wave'
@@ -1014,18 +1311,150 @@ export default function App() {
     }
   };
 
-  // Desktop keyboard shortcuts on Home
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (pendingNavTab) setPendingNavTab(null);
-        else if (isChatDrawerOpen) setIsChatDrawerOpen(false);
-        else if (isSidebarOpen) setIsSidebarOpen(false);
-        else if (isSpeaking) handleInterrupt();
+  const handleReplayMessage = useCallback(
+    async (msg: ChatMessage) => {
+      if (isProcessingRef.current) return;
+
+      if (activeReplayMessageId === msg.id) {
+        cancelActiveTurn();
+        speechService.stopSpeaking();
+        setIsSpeaking(false);
+        animControllerRef.current?.returnToIdle();
         return;
       }
 
-      if (activeTab !== 'home') return;
+      const cleanText = (msg.content || '').trim();
+      if (!cleanText) return;
+
+      if (showFirstTimeHint) {
+        setShowFirstTimeHint(false);
+        storage.dismissHomeHint();
+      }
+      cancelActiveTurn();
+      const myEpoch = turnEpochRef.current;
+      const abortController = new AbortController();
+      activeAbortRef.current = abortController;
+      const diagTurnId = voiceDiagnostics.startTurn();
+
+      setPreviewEmotion(null);
+      setVoiceError(null);
+      setChatError(null);
+      speechService.stopRecognition();
+      speechService.stopSpeaking();
+
+      const replayEmotion: AvatarEmotion = normalizeAvatarEmotion(msg.emotion);
+      const replayIntensity = normalizeEmotionIntensity(msg.emotionIntensity, 0.7);
+      const replayGestureHint = normalizeAvatarGestureHint(msg.gestureHint);
+
+      setActiveReplayMessageId(msg.id);
+      setAiSpokenText(cleanText);
+
+      animControllerRef.current?.dispatch({
+        animationState: 'preparing_audio',
+        emotion: replayEmotion,
+        intensity: replayIntensity,
+        gestureHint: replayGestureHint,
+        force: true,
+        source: 'user-action',
+      });
+
+      let speechDispatchId: number | undefined;
+
+      const onPlaybackStart = () => {
+        if (turnEpochRef.current !== myEpoch) return;
+        const speechDispatch = animControllerRef.current?.dispatch({
+          animationState: 'speaking',
+          emotion: replayEmotion,
+          intensity: replayIntensity,
+          gestureHint: replayGestureHint,
+          force: true,
+          source: 'user-action',
+        });
+        speechDispatchId = speechDispatch?.requestId;
+        animControllerRef.current?.beginSpeechSession({
+          text: cleanText,
+          emotion: replayEmotion,
+          gestureHint: replayGestureHint,
+          speechRate: settings.speechRate,
+          requestId: speechDispatchId,
+        });
+        setIsSpeaking(true);
+      };
+
+      const onFinish = () => {
+        if (turnEpochRef.current !== myEpoch) return;
+        setIsSpeaking(false);
+        setActiveReplayMessageId(null);
+        animControllerRef.current?.endSpeechSession();
+        animControllerRef.current?.returnToIdle(speechDispatchId);
+      };
+
+      try {
+        await speakReplyWithGeminiFallback({
+          text: cleanText,
+          voice: settings.selectedVoice || 'Kore',
+          language: settings.language,
+          speechRate: settings.speechRate,
+          voiceEngine: settings.voiceEngine,
+          myEpoch,
+          abortController,
+          diagTurnId,
+          onPlaybackStart,
+          onFinish,
+        });
+      } finally {
+        if (activeAbortRef.current === abortController) {
+          activeAbortRef.current = null;
+        }
+      }
+    },
+    [
+      activeReplayMessageId,
+      cancelActiveTurn,
+      settings.language,
+      settings.selectedVoice,
+      settings.speechRate,
+      settings.voiceEngine,
+      showFirstTimeHint,
+    ]
+  );
+
+  // Desktop keyboard shortcuts on Home (latest state/callbacks via ref to prevent listener churn)
+  const keyboardShortcutsRef = useRef<{
+    activeTab: ActiveNavTab;
+    pendingNavTab: ActiveNavTab | null;
+    isChatDrawerOpen: boolean;
+    isSidebarOpen: boolean;
+    isSpeakingOrPreparing: boolean;
+    handleInterrupt: () => void;
+    handleToggleListen: () => void;
+    handleTapAvatar: () => void;
+  } | null>(null);
+  keyboardShortcutsRef.current = {
+    activeTab,
+    pendingNavTab,
+    isChatDrawerOpen,
+    isSidebarOpen,
+    isSpeakingOrPreparing: isSpeaking || avatarState === 'preparing_audio',
+    handleInterrupt,
+    handleToggleListen,
+    handleTapAvatar,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const ctx = keyboardShortcutsRef.current;
+      if (!ctx) return;
+
+      if (e.key === 'Escape') {
+        if (ctx.pendingNavTab) setPendingNavTab(null);
+        else if (ctx.isChatDrawerOpen) setIsChatDrawerOpen(false);
+        else if (ctx.isSidebarOpen) setIsSidebarOpen(false);
+        else if (ctx.isSpeakingOrPreparing) ctx.handleInterrupt();
+        return;
+      }
+
+      if (ctx.activeTab !== 'home') return;
 
       const target = e.target as HTMLElement | null;
       const isTypingField =
@@ -1034,53 +1463,31 @@ export default function App() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable);
-      if (isTypingField || e.metaKey || e.ctrlKey || e.altKey || isSidebarOpen) return;
+      if (isTypingField || e.metaKey || e.ctrlKey || e.altKey || ctx.isSidebarOpen) return;
 
       const key = e.key.toLowerCase();
       if (key === 't') {
         e.preventDefault();
-        handleToggleListen();
+        ctx.handleToggleListen();
       } else if (key === 'c') {
         e.preventDefault();
         setIsChatDrawerOpen((prev) => !prev);
       } else if (key === 'g') {
         e.preventDefault();
-        handleTapAvatar();
+        ctx.handleTapAvatar();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, []);
 
-  // Memory & Settings Handlers
-  const handleAddMemory = (mem: Omit<UserMemory, 'id' | 'createdAt' | 'updatedAt'>) => {
-    storage.addMemory(mem);
-    setMemories(storage.getMemories());
-    showToast('Memory saved');
-  };
-
-  const handleUpdateMemory = (id: string, updates: Partial<UserMemory>) => {
-    storage.updateMemory(id, updates);
-    setMemories(storage.getMemories());
-  };
-
-  const handleDeleteMemory = (id: string) => {
-    storage.deleteMemory(id);
-    setMemories(storage.getMemories());
-    showToast('Memory removed');
-  };
-
-  const handleClearAllMemories = () => {
-    storage.clearAllMemories();
-    setMemories([]);
-    showToast('All memories cleared');
-  };
-
+  // Conversation & Settings Handlers
   const handleClearAllConversations = () => {
     cancelActiveTurn();
     speechService.stopSpeaking();
     speechService.stopRecognition();
+    animControllerRef.current?.returnToIdle();
     storage.clearAllConversations();
     const fresh = storage.createConversation(settings.personality, settings.language);
     setConversations([fresh]);
@@ -1088,15 +1495,8 @@ export default function App() {
     setDraftsBySession({});
     setAiSpokenText('');
     setUserTranscript('');
-    setAvatarState('idle');
+    setIsSpeaking(false);
     showToast('Conversation history cleared');
-  };
-
-  const handleToggleMemoryEnabled = (enabled: boolean) => {
-    const updated = { ...settings, memoryEnabled: enabled };
-    setSettings(updated);
-    storage.saveSettings(updated);
-    showToast(enabled ? 'Memory enabled' : 'Memory disabled');
   };
 
   const handleSaveSettings = (newSettings: CompanionSettings, toastText = 'Settings saved') => {
@@ -1142,7 +1542,7 @@ export default function App() {
       setResetCameraNonce((n) => n + 1);
     }
     setShowOnboarding(false);
-    setActiveTab('home');
+    executeSelectTab('home');
   };
 
   const handleToggleTheme = () => {
@@ -1155,7 +1555,7 @@ export default function App() {
     const updated: CompanionSettings = { ...settings, theme: nextTheme };
     handleSaveSettings(
       updated,
-      nextTheme === 'light' ? 'Switched to Light theme' : 'Switched to Dark theme'
+      nextTheme === 'light' ? 'Switched to Light theme' : 'Switched to Dark / Night theme'
     );
   };
 
@@ -1165,7 +1565,6 @@ export default function App() {
     setActiveConvId(newConv.id);
     handleEndCall();
     setAiSpokenText('');
-    setSuggestedMemory(null);
     showToast('New session started');
   };
 
@@ -1175,9 +1574,8 @@ export default function App() {
     storage.setActiveConversationId(id);
     speechService.stopSpeaking();
     speechService.stopRecognition();
+    animControllerRef.current?.returnToIdle();
     setIsSpeaking(false);
-    setAvatarState('idle');
-    setSuggestedMemory(null);
     setChatError(null);
     const selected = conversations.find((c) => c.id === id);
     const lastModel = selected?.messages
@@ -1198,8 +1596,8 @@ export default function App() {
       cancelActiveTurn();
       speechService.stopSpeaking();
       speechService.stopRecognition();
+      animControllerRef.current?.returnToIdle();
       setIsSpeaking(false);
-      setAvatarState('idle');
       setChatError(null);
     }
     setDraftsBySession((prev) => {
@@ -1256,7 +1654,7 @@ export default function App() {
     setProgress(nextProg);
 
     if (newlyUnlockedRooms.length > 0) {
-      showToast(`+${params.xpReward} XP! New room theme unlocked in Customize`);
+      showToast(`+${params.xpReward} XP! New room theme unlocked in Settings → Appearance`);
     } else if (newAchievements.length > 0) {
       showToast(`+${params.xpReward} XP! Badge unlocked: ${newAchievements[0].title}`);
     } else {
@@ -1275,7 +1673,6 @@ export default function App() {
       setCameraPreset(restoredSettings.avatarConfig.defaultCameraPreset);
       setResetCameraNonce((n) => n + 1);
     }
-    setMemories(storage.getMemories());
     setProgress(storage.getProgress());
     const reloadedConvs = storage.getConversations();
     setConversations(reloadedConvs);
@@ -1396,7 +1793,6 @@ export default function App() {
     <GameShell
       activeTab={activeTab}
       onSelectTab={handleSelectTab}
-      memoriesCount={memories.length}
       profile={profile}
       userName={settings.userName}
     >
@@ -1442,7 +1838,6 @@ export default function App() {
           isChatDrawerOpen={isChatDrawerOpen}
           sessionTitle={currentConversation?.title || 'New Conversation'}
           messages={messages}
-          suggestedMemory={suggestedMemory}
           onDismissBubble={() => setSpeechBubbleText(null)}
           onDismissHint={dismissHint}
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
@@ -1454,10 +1849,10 @@ export default function App() {
           onToggleSound={handleToggleSound}
           onToggleTheme={handleToggleTheme}
           onChangeLanguage={(lang) => handleSaveSettings({ ...settings, language: lang })}
-          onOpenSettings={() => handleSelectTab('settings')}
+          onOpenSettings={() => openSettingsSection('profile')}
           onRevisitOnboarding={() => setShowOnboarding(true)}
           onNavigatePlay={() => handleSelectTab('play')}
-          onNavigateWardrobe={() => handleSelectTab('wardrobe')}
+          onNavigateWardrobe={() => openSettingsSection('appearance', true)}
           onSendMessage={handleSendMessage}
           onRetryLastMessage={handleRetryLastMessage}
           onDismissChatError={handleDismissChatError}
@@ -1468,16 +1863,6 @@ export default function App() {
           onEndCall={handleEndCall}
           onRetryMic={handleRetryMic}
           onToggleChatDrawer={() => setIsChatDrawerOpen((prev) => !prev)}
-          onSaveSuggestedMemory={(candidateText) => {
-            handleAddMemory({
-              content: candidateText,
-              category: 'preference',
-              approvedByUser: true,
-              sourceText: candidateText,
-            });
-            setSuggestedMemory(null);
-          }}
-          onDismissMemorySuggestion={() => setSuggestedMemory(null)}
           onQuickReaction={(emotion, label, line, gesture) =>
             triggerCompanionReaction(
               emotion,
@@ -1490,6 +1875,8 @@ export default function App() {
           }
           draftText={currentComposerDraft}
           onDraftChange={updateCurrentComposerDraft}
+          speakingMessageId={activeReplayMessageId}
+          onReplayMessage={handleReplayMessage}
         />
       )}
 
@@ -1511,49 +1898,38 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'learning' && (
-        <LearningScreen
-          settings={settings}
-          memories={memories}
-          onBackToHome={() => handleSelectTab('home')}
-          onRecordLearningXp={(label, xpReward = 10) => {
-            const { progress: nextProg } = storage.recordInteraction(label, xpReward);
-            setProgress(nextProg);
-            showToast(`+${xpReward} XP · ${label}`);
-          }}
-          onOpenChatWithPrompt={(prompt) => {
-            handleSelectTab('home');
-            void handleSendMessage(prompt);
-          }}
-        />
-      )}
-
       {activeTab === 'play' && (
         <GameHub
           progress={progress}
           soundEnabled={isSoundEnabled}
           prefersReducedMotion={prefersReducedMotion}
-          avatarConfig={settings.avatarConfig}
-          expressionsEnabled={settings.expressionsEnabled ?? true}
           onCompleteGame={handleCompleteGame}
           onReturnHome={() => handleSelectTab('home')}
         />
       )}
 
-      {activeTab === 'wardrobe' && (
-        <WardrobeScreen
-          config={settings.avatarConfig}
-          roomConfig={settings.roomConfig}
-          draftAvatar={wardrobeDraftAvatar}
-          draftRoom={wardrobeDraftRoom}
-          onDraftChange={(nextAvatar, nextRoom) => {
-            setWardrobeDraftAvatar(nextAvatar);
-            setWardrobeDraftRoom(nextRoom);
-          }}
+      {activeTab === 'settings' && (
+        <SettingsScreen
+          settings={settings}
+          profile={profile}
+          conversationsCount={conversations.filter((c) => c.messages.length > 0).length}
+          systemStatus={systemStatus}
+          onSaveSettings={handleSaveSettings}
+          onSaveProfile={handleSaveProfile}
+          onDataRestored={handleRestoreData}
+          onClearAllConversations={handleClearAllConversations}
+          onRevisitOnboarding={() => setShowOnboarding(true)}
+          isApiKeyConfigured={systemStatus.isKeyConfigured}
           progress={progress}
           glbInspection={glbInspection}
           previewEmotion={previewEmotion}
           activeCameraPreset={cameraPreset}
+          draftAvatar={wardrobeDraftAvatar}
+          draftRoom={wardrobeDraftRoom}
+          onDraftWardrobeChange={(nextAvatar, nextRoom) => {
+            setWardrobeDraftAvatar(nextAvatar);
+            setWardrobeDraftRoom(nextRoom);
+          }}
           onSelectPreviewEmotion={setPreviewEmotion}
           onChangeCameraPreset={handleChangeCameraPreset}
           onResetCamera={handleResetCamera}
@@ -1565,49 +1941,20 @@ export default function App() {
           }}
           onApplyWardrobe={handleApplyWardrobe}
           onNavigatePlay={() => handleSelectTab('play')}
-        />
-      )}
-
-      {activeTab === 'memories' && (
-        <MemoriesScreen
-          memories={memories}
-          memoryEnabled={settings.memoryEnabled}
-          conversations={conversations}
-          onToggleMemoryEnabled={handleToggleMemoryEnabled}
-          onAddMemory={handleAddMemory}
-          onUpdateMemory={handleUpdateMemory}
-          onDeleteMemory={handleDeleteMemory}
-          onClearAllMemories={handleClearAllMemories}
-          onUnsavedChange={setHasUnsavedMemoryDraft}
-        />
-      )}
-
-      {activeTab === 'settings' && (
-        <SettingsScreen
-          settings={settings}
-          profile={profile}
-          memoriesCount={memories.length}
-          conversationsCount={conversations.filter((c) => c.messages.length > 0).length}
-          systemStatus={systemStatus}
-          onSaveSettings={handleSaveSettings}
-          onSaveProfile={handleSaveProfile}
-          onDataRestored={handleRestoreData}
-          onClearAllConversations={handleClearAllConversations}
-          onClearAllMemories={handleClearAllMemories}
-          onOpenCustomize={() => handleSelectTab('wardrobe')}
-          onOpenMemories={() => handleSelectTab('memories')}
-          onRevisitOnboarding={() => setShowOnboarding(true)}
-          isApiKeyConfigured={systemStatus.isKeyConfigured}
+          requestedSection={settingsNavRequest}
+          onDirtyStateChange={setHasUnsavedSettingsTab}
         />
       )}
 
       {/* Unsaved Changes Confirmation Dialog */}
       <UnsavedChangesDialog
         kind={
-          pendingNavTab
-            ? activeTab === 'wardrobe'
+          pendingNavTab && activeTab === 'settings'
+            ? hasUnsavedWardrobeChanges
               ? 'wardrobe'
-              : 'memories'
+              : hasUnsavedSettingsTab
+              ? 'settings'
+              : null
             : null
         }
         onStay={() => setPendingNavTab(null)}
@@ -1615,17 +1962,13 @@ export default function App() {
           if (!pendingNavTab) return;
           const target = pendingNavTab;
           setPendingNavTab(null);
-          if (activeTab === 'wardrobe') {
-            setWardrobeDraftAvatar(settings.avatarConfig);
-            setWardrobeDraftRoom(savedRoomConfig);
-          }
-          if (activeTab === 'memories') {
-            setHasUnsavedMemoryDraft(false);
-          }
+          setWardrobeDraftAvatar(settings.avatarConfig);
+          setWardrobeDraftRoom(savedRoomConfig);
+          setHasUnsavedSettingsTab(false);
           executeSelectTab(target);
         }}
         onApplyAndLeave={
-          activeTab === 'wardrobe'
+          activeTab === 'settings' && hasUnsavedWardrobeChanges
             ? () => {
                 if (!pendingNavTab) return;
                 const target = pendingNavTab;
@@ -1651,19 +1994,11 @@ export default function App() {
         settings={settings}
         onSendMessage={handleSendMessage}
         onChangeLanguage={(lang) => handleSaveSettings({ ...settings, language: lang })}
-        onSaveSuggestedMemory={(candidateText) => {
-          handleAddMemory({
-            content: candidateText,
-            category: 'preference',
-            approvedByUser: true,
-            sourceText: candidateText,
-          });
-          setSuggestedMemory(null);
-        }}
-        suggestedMemory={suggestedMemory}
-        onDismissMemorySuggestion={() => setSuggestedMemory(null)}
         draftText={currentComposerDraft}
         onDraftChange={updateCurrentComposerDraft}
+        speakingMessageId={activeReplayMessageId}
+        onReplayMessage={handleReplayMessage}
+        prefersReducedMotion={prefersReducedMotion}
       />
     </GameShell>
   );

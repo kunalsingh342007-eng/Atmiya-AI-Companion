@@ -7,24 +7,32 @@ interface SubpageBackdropProps {
 }
 
 /**
- * Shared canvas container for Learning, Play Games, Memories, and Settings.
- * Matches the dark midnight-navy + subtle blue/violet ambient lighting design
- * while staying crisp and legible in Light mode.
+ * Shared canvas container for History, Play Games, Mini-Games, and Settings.
+ * Uses unified Light and Dark/Night surface tokens for consistent visual depth.
  */
 export const SubpageBackdrop: React.FC<SubpageBackdropProps> = ({
   children,
   className = '',
 }) => (
   <div
-    className={`relative h-full w-full overflow-y-auto bg-slate-50 text-slate-900 dark:bg-[#050b21] dark:text-slate-100 ${className}`}
+    className={`relative h-full w-full overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-200 ${className}`}
   >
-    {/* Subtle atmospheric glow (dark mode only) */}
+    {/* Subtle warm daylight radial wash (Light mode only) */}
+    <div
+      aria-hidden="true"
+      className="dark:hidden pointer-events-none fixed inset-0 z-0"
+      style={{
+        background:
+          'radial-gradient(circle at 22% 16%, rgba(251, 191, 36, 0.09), transparent 44%), radial-gradient(circle at 82% 78%, rgba(55, 73, 230, 0.06), transparent 48%)',
+      }}
+    />
+    {/* Subtle calm atmospheric wash (Dark/Night mode only) */}
     <div
       aria-hidden="true"
       className="hidden dark:block pointer-events-none fixed inset-0 z-0"
       style={{
         background:
-          'radial-gradient(circle at 28% 22%, rgba(37, 99, 235, 0.16), transparent 46%), radial-gradient(circle at 78% 72%, rgba(124, 58, 237, 0.14), transparent 48%), radial-gradient(circle at 52% 50%, rgba(56, 189, 248, 0.06), transparent 62%)',
+          'radial-gradient(circle at 26% 18%, rgba(99, 116, 255, 0.13), transparent 46%), radial-gradient(circle at 78% 76%, rgba(251, 191, 36, 0.05), transparent 48%)',
       }}
     />
     <div className="relative z-10 min-h-full w-full flex flex-col">
@@ -47,7 +55,7 @@ export const BackPillButton: React.FC<BackPillButtonProps> = ({
   <button
     type="button"
     onClick={onClick}
-    className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white/90 dark:bg-[#0b1638]/85 hover:bg-white dark:hover:bg-[#142456] border border-slate-200 dark:border-indigo-400/28 text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white text-xs font-medium backdrop-blur-md shadow-xs dark:shadow-[0_6px_18px_rgba(2,6,23,0.45)] transition cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${className}`}
+    className={`atmiya-glass-interactive inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${className}`}
   >
     <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
     <span>{label}</span>
@@ -66,10 +74,10 @@ export const PageHeading: React.FC<PageHeadingProps> = ({
   align = 'left',
 }) => (
   <header className={align === 'center' ? 'text-center' : 'text-left'}>
-    <h1 className="text-2xl sm:text-3xl lg:text-[32px] font-bold tracking-tight text-slate-900 dark:text-white leading-tight [text-wrap:balance]">
+    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] leading-tight [text-wrap:balance]">
       {title}
     </h1>
-    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300/85 mt-1">
+    <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-1 leading-relaxed">
       {subtitle}
     </p>
   </header>

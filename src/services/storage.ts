@@ -5,14 +5,43 @@ import {
   GameId,
   GameProgress,
   RoomEnvironmentId,
-  UserMemory,
   UserProfile,
 } from '../types/companion';
+import { isValidProfileImageUrl } from '../utils/profileImage';
+
+function sanitizeProfileAvatarUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return isValidProfileImageUrl(trimmed) ? trimmed : undefined;
+}
+
+function sanitizeSafeAssetUrl(
+  value: unknown,
+  fallback: string,
+  allowDataImage = false
+): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed) return fallback;
+  if (trimmed === '/avatars/atmiya.png') return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.includes('..')) {
+    return trimmed;
+  }
+  if (allowDataImage && /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 const SETTINGS_KEY = 'atmiya_companion_settings_v1';
 const PROFILE_KEY = 'atmiya_user_profile_v1';
 const CONVERSATIONS_KEY = 'atmiya_conversations_v1';
-const MEMORIES_KEY = 'atmiya_user_memories_v1';
 const ACTIVE_CONV_ID_KEY = 'atmiya_active_conv_id_v1';
 const PROGRESS_KEY = 'atmiya_game_progress_v1';
 const HOME_HINT_KEY = 'atmiya_home_hint_dismissed_v1';
@@ -27,7 +56,7 @@ export const DEFAULT_AVATAR_CONFIG: CompanionSettings['avatarConfig'] = {
   accessory: 'none',
   defaultCameraPreset: 'close-up',
   avatarType: '3d-glb',
-  customImagePath: '/avatars/atmiya.png',
+  customImagePath: '',
   glbModelPath: '/models/atmiya-avatar.glb',
   threeWsAvatarId: '7f2a722a-ce89-4f13-adba-443f9d962c47',
   threeWsModelUrl:
@@ -51,7 +80,6 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   speechRate: 1.0,
   autoSpeakResponse: true,
   handsFreeMode: false,
-  memoryEnabled: true,
   theme: 'dark',
   expressionsEnabled: true,
   darkNavyDefaultMigrated: true,
@@ -67,25 +95,6 @@ export const DEFAULT_PROGRESS: GameProgress = {
   unlockedRoomIds: ['sunlit-study', 'evening-lounge'],
   interactionHistory: [],
 };
-
-export const INITIAL_MEMORIES: UserMemory[] = [
-  {
-    id: 'sample-mem-1',
-    category: 'preference',
-    content: 'Prefers conversational, warm explanations with intuitive examples.',
-    createdAt: Date.now() - 86400000,
-    updatedAt: Date.now() - 86400000,
-    approvedByUser: true,
-  },
-  {
-    id: 'sample-mem-2',
-    category: 'language',
-    content: 'Enjoys switching seamlessly between Hindi, Hinglish, and English.',
-    createdAt: Date.now() - 43200000,
-    updatedAt: Date.now() - 43200000,
-    approvedByUser: true,
-  },
-];
 
 function computeUnlockedRooms(xp: number, existing: RoomEnvironmentId[]): RoomEnvironmentId[] {
   const unlocked = new Set<RoomEnvironmentId>(['sunlit-study', 'evening-lounge', ...existing]);
@@ -133,6 +142,19 @@ export const storage = {
         ...DEFAULT_AVATAR_CONFIG,
         ...parsedAvatar,
       };
+      mergedAvatar.customImagePath = sanitizeSafeAssetUrl(
+        mergedAvatar.customImagePath,
+        '',
+        true
+      );
+      mergedAvatar.glbModelPath = sanitizeSafeAssetUrl(
+        mergedAvatar.glbModelPath,
+        DEFAULT_AVATAR_CONFIG.glbModelPath || '/models/atmiya-avatar.glb'
+      );
+      mergedAvatar.threeWsModelUrl = sanitizeSafeAssetUrl(
+        mergedAvatar.threeWsModelUrl,
+        DEFAULT_AVATAR_CONFIG.threeWsModelUrl || ''
+      );
       if (!parsedAvatar.localGlbMigrated) {
         mergedAvatar.avatarType = '3d-glb';
         mergedAvatar.glbModelPath = mergedAvatar.glbModelPath || '/models/atmiya-avatar.glb';
@@ -193,10 +215,7 @@ export const storage = {
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           return {
             displayName: typeof parsed.displayName === 'string' ? parsed.displayName : '',
-            avatarDataUrl:
-              typeof parsed.avatarDataUrl === 'string' && parsed.avatarDataUrl.trim()
-                ? parsed.avatarDataUrl.trim()
-                : undefined,
+            avatarDataUrl: sanitizeProfileAvatarUrl(parsed.avatarDataUrl),
             bio: typeof parsed.bio === 'string' ? parsed.bio : '',
             onboardingCompleted: Boolean(parsed.onboardingCompleted),
             createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : now,
@@ -241,6 +260,7 @@ export const storage = {
       const sanitized: UserProfile = {
         ...profile,
         displayName: profile.displayName.trim().slice(0, 80),
+        avatarDataUrl: sanitizeProfileAvatarUrl(profile.avatarDataUrl),
         bio: profile.bio ? profile.bio.trim().slice(0, 240) : '',
         updatedAt: Date.now(),
       };
@@ -427,63 +447,6 @@ export const storage = {
     }
   },
 
-  getMemories(): UserMemory[] {
-    try {
-      const data = localStorage.getItem(MEMORIES_KEY);
-      if (!data) {
-        this.saveMemories(INITIAL_MEMORIES);
-        return INITIAL_MEMORIES;
-      }
-      const parsed = JSON.parse(data);
-      if (!Array.isArray(parsed)) {
-        return INITIAL_MEMORIES;
-      }
-      return parsed.filter(
-        (m): m is UserMemory =>
-          Boolean(m && typeof m === 'object' && typeof m.id === 'string' && typeof m.content === 'string')
-      );
-    } catch {
-      return INITIAL_MEMORIES;
-    }
-  },
-
-  saveMemories(memories: UserMemory[]): void {
-    try {
-      localStorage.setItem(MEMORIES_KEY, JSON.stringify(memories));
-    } catch (e) {
-      console.error('Failed to save memories:', e);
-    }
-  },
-
-  addMemory(memory: Omit<UserMemory, 'id' | 'createdAt' | 'updatedAt'>): UserMemory {
-    const list = this.getMemories();
-    const newEntry: UserMemory = {
-      ...memory,
-      id: 'mem_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    list.unshift(newEntry);
-    this.saveMemories(list);
-    return newEntry;
-  },
-
-  updateMemory(id: string, updates: Partial<UserMemory>): void {
-    const list = this.getMemories().map((m) =>
-      m.id === id ? { ...m, ...updates, updatedAt: Date.now() } : m
-    );
-    this.saveMemories(list);
-  },
-
-  deleteMemory(id: string): void {
-    const list = this.getMemories().filter((m) => m.id !== id);
-    this.saveMemories(list);
-  },
-
-  clearAllMemories(): void {
-    this.saveMemories([]);
-  },
-
   getConversations(): ConversationSession[] {
     try {
       const data = localStorage.getItem(CONVERSATIONS_KEY);
@@ -578,7 +541,6 @@ export const storage = {
       exportedAt: new Date().toISOString(),
       profile: this.getProfile(),
       settings: this.getSettings(),
-      memories: this.getMemories(),
       conversations: this.getConversations(),
       progress: this.getProgress(),
     };
@@ -596,8 +558,7 @@ export const storage = {
       if (data.profile && typeof data.profile === 'object' && !Array.isArray(data.profile)) {
         this.saveProfile({
           displayName: typeof data.profile.displayName === 'string' ? data.profile.displayName : '',
-          avatarDataUrl:
-            typeof data.profile.avatarDataUrl === 'string' ? data.profile.avatarDataUrl : undefined,
+          avatarDataUrl: sanitizeProfileAvatarUrl(data.profile.avatarDataUrl),
           bio: typeof data.profile.bio === 'string' ? data.profile.bio : '',
           onboardingCompleted: Boolean(data.profile.onboardingCompleted),
           createdAt: typeof data.profile.createdAt === 'number' ? data.profile.createdAt : Date.now(),
@@ -606,6 +567,10 @@ export const storage = {
         importedAny = true;
       }
       if (data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) {
+        const rawImportedAvatar =
+          data.settings.avatarConfig && typeof data.settings.avatarConfig === 'object'
+            ? data.settings.avatarConfig
+            : {};
         const mergedSettings: CompanionSettings = {
           ...DEFAULT_SETTINGS,
           ...data.settings,
@@ -619,9 +584,16 @@ export const storage = {
               : true,
           avatarConfig: {
             ...DEFAULT_AVATAR_CONFIG,
-            ...(data.settings.avatarConfig && typeof data.settings.avatarConfig === 'object'
-              ? data.settings.avatarConfig
-              : {}),
+            ...rawImportedAvatar,
+            customImagePath: sanitizeSafeAssetUrl(rawImportedAvatar.customImagePath, '', true),
+            glbModelPath: sanitizeSafeAssetUrl(
+              rawImportedAvatar.glbModelPath,
+              DEFAULT_AVATAR_CONFIG.glbModelPath || '/models/atmiya-avatar.glb'
+            ),
+            threeWsModelUrl: sanitizeSafeAssetUrl(
+              rawImportedAvatar.threeWsModelUrl,
+              DEFAULT_AVATAR_CONFIG.threeWsModelUrl || ''
+            ),
           },
           roomConfig: {
             ...DEFAULT_ROOM_CONFIG,
@@ -631,14 +603,6 @@ export const storage = {
           },
         };
         this.saveSettings(mergedSettings);
-        importedAny = true;
-      }
-      if (Array.isArray(data.memories)) {
-        const validMemories = data.memories.filter(
-          (m: any): m is UserMemory =>
-            Boolean(m && typeof m === 'object' && typeof m.id === 'string' && typeof m.content === 'string')
-        );
-        this.saveMemories(validMemories);
         importedAny = true;
       }
       if (Array.isArray(data.conversations)) {
