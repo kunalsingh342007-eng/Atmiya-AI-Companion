@@ -15,9 +15,10 @@ import {
   UserProfile,
 } from './types/companion';
 import { DEFAULT_ROOM_CONFIG, storage } from './services/storage';
-import { api } from './services/api';
+import { api, isApiError } from './services/api';
 import { speechService } from './services/speech';
 import { playGameSound } from './services/gameAudio';
+import { getErrorMessage, getErrorName } from './utils/errors';
 import { voiceDiagnostics } from './utils/voiceDiagnostics';
 
 // Shell, Onboarding & Primary Screens (4 Primary Navigation Sections)
@@ -134,6 +135,7 @@ export default function App() {
   const [micPermission, refreshMicPermission, markMicDenied] = useMicrophonePermission();
 
   const speechTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handsFreeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestRecognizedTranscriptRef = useRef<string>('');
   const manualStopListeningRef = useRef<boolean>(false);
   const bubbleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -185,6 +187,10 @@ export default function App() {
       clearTimeout(speechTimeoutRef.current);
       speechTimeoutRef.current = null;
     }
+    if (handsFreeTimeoutRef.current) {
+      clearTimeout(handsFreeTimeoutRef.current);
+      handsFreeTimeoutRef.current = null;
+    }
     if (activeAbortRef.current) {
       activeAbortRef.current.abort();
       activeAbortRef.current = null;
@@ -196,8 +202,11 @@ export default function App() {
 
   // 1. Initial Load
   useEffect(() => {
-    api.getStatus().then((status) => {
-      setSystemStatus(status);
+    const statusAbort = new AbortController();
+    api.getStatus(statusAbort.signal).then((status) => {
+      if (!statusAbort.signal.aborted) {
+        setSystemStatus(status);
+      }
     });
 
     let currentSessions = storage.getConversations();
@@ -226,6 +235,7 @@ export default function App() {
     setIsAppReady(true);
 
     return () => {
+      statusAbort.abort();
       cancelActiveTurn();
       speechService.stopSpeaking();
       speechService.stopRecognition();
@@ -289,17 +299,21 @@ export default function App() {
 
   const executeSelectTab = useCallback(
     (tab: ActiveNavTab, options: { syncHistory?: boolean } = {}) => {
-      if (tab !== 'home' && avatarStateRef.current === 'listening') {
-        manualStopListeningRef.current = true;
-        latestRecognizedTranscriptRef.current = '';
-        if (speechTimeoutRef.current) {
-          clearTimeout(speechTimeoutRef.current);
-          speechTimeoutRef.current = null;
-        }
-        speechService.stopRecognition();
-        animControllerRef.current?.returnToIdle();
-      }
       if (tab !== 'home') {
+        if (handsFreeTimeoutRef.current) {
+          clearTimeout(handsFreeTimeoutRef.current);
+          handsFreeTimeoutRef.current = null;
+        }
+        if (avatarStateRef.current === 'listening') {
+          manualStopListeningRef.current = true;
+          latestRecognizedTranscriptRef.current = '';
+          if (speechTimeoutRef.current) {
+            clearTimeout(speechTimeoutRef.current);
+            speechTimeoutRef.current = null;
+          }
+          speechService.stopRecognition();
+          animControllerRef.current?.returnToIdle();
+        }
         setIsChatDrawerOpen(false);
         setIsSidebarOpen(false);
       }
@@ -444,11 +458,11 @@ export default function App() {
               setUserTranscript('');
               animControllerRef.current?.returnToIdle();
             }
-          } catch (err: any) {
-            if (err?.name === 'AbortError' || turnEpochRef.current !== epochAtStart) return;
+          } catch (err: unknown) {
+            if (getErrorName(err) === 'AbortError' || turnEpochRef.current !== epochAtStart) return;
             setIsThinking(false);
             setUserTranscript('');
-            const errMsg = err?.message || 'Could not transcribe recorded speech.';
+            const errMsg = getErrorMessage(err, 'Could not transcribe recorded speech.');
             setVoiceError(errMsg);
             animControllerRef.current?.setError();
             showToast(errMsg);
@@ -922,7 +936,7 @@ export default function App() {
         const chunkStream = await api.streamTTS({ text, voice }, abortController.signal);
         if (turnEpochRef.current !== myEpoch || abortController.signal.aborted) return;
 
-        let streamError: any = null;
+        let streamError: unknown = null;
         let firstChunkSeen = false;
         let chunkCount = 0;
 
@@ -966,12 +980,13 @@ export default function App() {
         if (firstChunkSeen) {
           throw streamError;
         }
-      } catch (streamErr: any) {
-        if (streamErr?.name === 'AbortError' || turnEpochRef.current !== myEpoch) return;
+      } catch (streamErr: unknown) {
+        if (getErrorName(streamErr) === 'AbortError' || turnEpochRef.current !== myEpoch) return;
         const isQuotaError =
-          streamErr?.status === 429 ||
-          streamErr?.code === 'TTS_QUOTA_EXCEEDED' ||
-          streamErr?.code === 'TTS_QUOTA_COOLDOWN';
+          isApiError(streamErr) &&
+          (streamErr.status === 429 ||
+            streamErr.code === 'TTS_QUOTA_EXCEEDED' ||
+            streamErr.code === 'TTS_QUOTA_COOLDOWN');
         if (isQuotaError) {
           if (!ttsQuotaNotifiedRef.current) {
             ttsQuotaNotifiedRef.current = true;
@@ -1043,12 +1058,13 @@ export default function App() {
           );
           return;
         }
-      } catch (e: any) {
-        if (e?.name === 'AbortError' || turnEpochRef.current !== myEpoch) return;
+      } catch (e: unknown) {
+        if (getErrorName(e) === 'AbortError' || turnEpochRef.current !== myEpoch) return;
         const isQuotaError =
-          e?.status === 429 ||
-          e?.code === 'TTS_QUOTA_EXCEEDED' ||
-          e?.code === 'TTS_QUOTA_COOLDOWN';
+          isApiError(e) &&
+          (e.status === 429 ||
+            e.code === 'TTS_QUOTA_EXCEEDED' ||
+            e.code === 'TTS_QUOTA_COOLDOWN');
         if (isQuotaError) {
           if (!ttsQuotaNotifiedRef.current) {
             ttsQuotaNotifiedRef.current = true;
@@ -1056,7 +1072,7 @@ export default function App() {
           }
           console.warn('Gemini TTS quota reached, using browser voice fallback.');
         } else {
-          console.warn('TTS playback error, trying browser fallback:', e?.message || e);
+          console.warn('TTS playback error, trying browser fallback:', getErrorMessage(e, 'Playback error'));
         }
       }
     }
@@ -1233,7 +1249,11 @@ export default function App() {
           animControllerRef.current?.returnToIdle(speechDispatchId);
 
           if (settings.handsFreeMode && !isMicMuted && activeTab === 'home') {
-            setTimeout(() => {
+            if (handsFreeTimeoutRef.current) {
+              clearTimeout(handsFreeTimeoutRef.current);
+            }
+            handsFreeTimeoutRef.current = setTimeout(() => {
+              handsFreeTimeoutRef.current = null;
               if (turnEpochRef.current === myEpoch && !isProcessingRef.current && !speechService.getIsSpeaking()) {
                 startListeningTurn();
               }
@@ -1272,15 +1292,15 @@ export default function App() {
           source: 'conversation',
         });
       }
-    } catch (err: any) {
-      if (err?.name === 'AbortError' || turnEpochRef.current !== myEpoch) {
+    } catch (err: unknown) {
+      if (getErrorName(err) === 'AbortError' || turnEpochRef.current !== myEpoch) {
         return;
       }
-      console.warn('Recoverable chat turn failure:', err?.message || err);
+      console.warn('Recoverable chat turn failure:', getErrorMessage(err, 'Unknown error'));
       setIsThinking(false);
       isProcessingRef.current = false;
       animControllerRef.current?.setError();
-      const errMsg = err?.message || 'Connection failed. Please check API configuration or retry.';
+      const errMsg = getErrorMessage(err, 'Connection failed. Please check API configuration or retry.');
       lastFailedMessageRef.current = trimmed;
       setChatError(errMsg);
       showToast('Error: ' + errMsg);

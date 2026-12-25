@@ -245,7 +245,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
             disabled={!hasChanges}
             className={`h-10 px-5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-default ${
               hasChanges
-                ? 'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white shadow-sm'
+                ? 'atmiya-btn-primary'
                 : 'bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-hairline)]'
             }`}
           >
@@ -282,10 +282,10 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
               role="tab"
               aria-selected={active}
               onClick={() => setSectionTab(tab.id)}
-              className={`h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer ${
+              className={`min-h-[42px] sm:h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer ${
                 active
-                  ? 'bg-[var(--accent-primary)] text-white shadow-sm'
-                  : 'atmiya-card text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'atmiya-btn-primary'
+                  : 'atmiya-card text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)]'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -392,7 +392,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                       updateDraft({ ...draftAvatar, personaName: e.target.value }, draftRoom)
                     }
                     placeholder="Ātmiya"
-                    className="w-full h-10 bg-[var(--bg-subtle)] border border-[var(--border-hairline)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    className="w-full h-11 atmiya-input rounded-xl px-3.5 text-sm"
                   />
                 </div>
 

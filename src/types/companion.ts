@@ -1,11 +1,14 @@
-export type CompanionLanguage = 'auto' | 'hi' | 'hinglish' | 'en';
+export const COMPANION_LANGUAGES = ['auto', 'hi', 'hinglish', 'en'] as const;
+export type CompanionLanguage = (typeof COMPANION_LANGUAGES)[number];
 
-export type CompanionPersonality =
-  | 'calm'
-  | 'friendly'
-  | 'reflective'
-  | 'study'
-  | 'creative';
+export const COMPANION_PERSONALITIES = [
+  'calm',
+  'friendly',
+  'reflective',
+  'study',
+  'creative',
+] as const;
+export type CompanionPersonality = (typeof COMPANION_PERSONALITIES)[number];
 
 export type AvatarState =
   | 'idle'
@@ -159,21 +162,28 @@ export interface UserProfile {
   updatedAt: number;
 }
 
-export type RoomEnvironmentId =
-  | 'sunlit-study'
-  | 'evening-lounge'
-  | 'indigo-loft'
-  | 'cream-solarium';
+export const ROOM_ENVIRONMENT_IDS = [
+  'sunlit-study',
+  'evening-lounge',
+  'indigo-loft',
+  'cream-solarium',
+] as const;
+export type RoomEnvironmentId = (typeof ROOM_ENVIRONMENT_IDS)[number];
 
-export type PortraitAccessoryId =
-  | 'none'
-  | 'lotus-pin'
-  | 'star-clip'
-  | 'glasses-frame';
+export const PORTRAIT_ACCESSORY_IDS = [
+  'none',
+  'lotus-pin',
+  'star-clip',
+  'glasses-frame',
+] as const;
+export type PortraitAccessoryId = (typeof PORTRAIT_ACCESSORY_IDS)[number];
+
+export const ROOM_LIGHTING_MOODS = ['natural', 'warm', 'soft-evening'] as const;
+export type RoomLightingMood = (typeof ROOM_LIGHTING_MOODS)[number];
 
 export interface RoomConfig {
   environment: RoomEnvironmentId;
-  lightingMood: 'natural' | 'warm' | 'soft-evening';
+  lightingMood: RoomLightingMood;
 }
 
 export type MicPermissionStatus = 'granted' | 'denied' | 'prompt' | 'unsupported' | 'unknown';
@@ -203,18 +213,23 @@ export interface GameProgress {
   interactionHistory: InteractionHistoryEntry[];
 }
 
-export type CameraFramingPreset = 'close-up' | 'upper-body' | 'full-body';
+export const CAMERA_FRAMING_PRESETS = ['close-up', 'upper-body', 'full-body'] as const;
+export type CameraFramingPreset = (typeof CAMERA_FRAMING_PRESETS)[number];
+
+export const AVATAR_GENDER_VIBES = ['female', 'male', 'androgynous'] as const;
+export const AVATAR_CLOTHING_STYLES = ['modern-casual', 'traditional-kurta', 'tech-hoodie'] as const;
+export const AVATAR_TYPES = ['three-ws', '3d-glb', 'custom-image', 'vector'] as const;
 
 export interface AvatarAppearanceConfig {
-  genderVibe: 'female' | 'male' | 'androgynous';
+  genderVibe: (typeof AVATAR_GENDER_VIBES)[number];
   personaName: string;
   accentColor: string;
-  clothingStyle: 'modern-casual' | 'traditional-kurta' | 'tech-hoodie';
+  clothingStyle: (typeof AVATAR_CLOTHING_STYLES)[number];
   outfitColor?: string;
   outfitStyleLabel?: string;
   accessory?: PortraitAccessoryId;
   defaultCameraPreset?: CameraFramingPreset;
-  avatarType?: 'three-ws' | '3d-glb' | 'custom-image' | 'vector';
+  avatarType?: (typeof AVATAR_TYPES)[number];
   customImagePath?: string;
   glbModelPath?: string;
   threeWsAvatarId?: string;
@@ -224,18 +239,26 @@ export interface AvatarAppearanceConfig {
   seatedDefaultMigrated?: boolean;
 }
 
+export const VOICE_ENGINES = ['gemini-native', 'browser-tts', 'none'] as const;
+export type VoiceEngine = (typeof VOICE_ENGINES)[number];
+
+export const THEME_MODES = ['auto', 'dark', 'light'] as const;
+export type ThemeMode = (typeof THEME_MODES)[number];
+
+export const SUPPORTED_TTS_VOICES = ['Kore', 'Puck', 'Fenrir', 'Zephyr', 'Charon'] as const;
+
 export interface CompanionSettings {
   userName: string;
   language: CompanionLanguage;
   personality: CompanionPersonality;
-  voiceEngine: 'gemini-native' | 'browser-tts' | 'none';
+  voiceEngine: VoiceEngine;
   selectedVoice: string;
   speechRate: number;
   autoSpeakResponse: boolean;
   handsFreeMode: boolean;
   avatarConfig: AvatarAppearanceConfig;
   roomConfig?: RoomConfig;
-  theme: 'auto' | 'dark' | 'light';
+  theme: ThemeMode;
   expressionsEnabled?: boolean;
   darkNavyDefaultMigrated?: boolean;
 }

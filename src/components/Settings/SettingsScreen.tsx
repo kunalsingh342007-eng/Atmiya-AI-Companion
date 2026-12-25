@@ -390,10 +390,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     }
                   }}
                   aria-current={active ? 'location' : undefined}
-                  className={`min-h-[42px] px-3.5 py-2.5 rounded-xl text-xs sm:text-[13px] font-medium inline-flex items-center gap-2.5 transition cursor-pointer whitespace-nowrap shrink-0 border ${
+                  className={`min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs sm:text-[13px] font-medium inline-flex items-center gap-2.5 transition cursor-pointer whitespace-nowrap shrink-0 border ${
                     active
-                      ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white font-semibold shadow-xs'
-                      : 'atmiya-card text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'atmiya-btn-primary font-semibold'
+                      : 'atmiya-card text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)]'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -435,7 +435,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     />
                     <div className="flex-1 w-full space-y-2.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <label className="h-9 px-3.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition">
+                        <label className="min-h-[40px] sm:h-9 px-3.5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
                           <Upload className="w-3.5 h-3.5" />
                           <span>Upload Photo</span>
                           <input
@@ -500,7 +500,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         onChange={(e) => setDraftName(e.target.value)}
                         maxLength={80}
                         placeholder="What should Ātmiya call you?"
-                        className="w-full h-10 px-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-sm text-[var(--text-primary)]"
+                        className="w-full h-11 px-3.5 rounded-xl atmiya-input text-sm"
                       />
                     </div>
 
@@ -518,7 +518,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         maxLength={240}
                         rows={3}
                         placeholder="Optional note about yourself (e.g., interests, study focus)"
-                        className="w-full p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-xs sm:text-sm text-[var(--text-primary)] resize-none"
+                        className="w-full p-3 rounded-xl atmiya-input text-xs sm:text-sm resize-none"
                       />
                     </div>
                   </div>
@@ -527,7 +527,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     <button
                       type="button"
                       onClick={handleSaveProfileClick}
-                      className="h-10 px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                      className="min-h-[42px] px-5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Check className="w-4 h-4" />
                       <span>Save Profile</span>
@@ -610,7 +610,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                                 }}
                                 className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                                   active
-                                    ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white shadow-xs'
+                                    ? 'atmiya-btn-primary'
                                     : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]'
                                 }`}
                               >
@@ -699,7 +699,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                           type="button"
                           onClick={handleSaveSettingsClick}
                           disabled={!hasUnsavedSettings}
-                          className="h-10 px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-default"
+                          className="min-h-[42px] px-5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-default"
                         >
                           <Check className="w-4 h-4" />
                           <span>{hasUnsavedSettings ? 'Save Changes' : 'Saved'}</span>
@@ -943,7 +943,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       type="button"
                       onClick={handleSaveSettingsClick}
                       disabled={!hasUnsavedSettings}
-                      className="h-10 px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-default"
+                      className="min-h-[42px] px-5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-default"
                     >
                       <Check className="w-4 h-4" />
                       <span>{hasUnsavedSettings ? 'Save Changes' : 'Saved'}</span>
@@ -997,7 +997,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       <button
                         type="button"
                         onClick={handleExport}
-                        className="h-9 px-3.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] sm:h-9 px-3.5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>Export Data</span>

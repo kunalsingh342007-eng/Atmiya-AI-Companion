@@ -10,6 +10,62 @@ import type {
 } from '../components/Avatar/speechSyncAdapter';
 import type { TtsStreamChunk } from './api';
 import { DEFAULT_VAD_CONFIG, VoiceActivityDetector, type VadConfig } from './vad';
+import { getErrorMessage } from '../utils/errors';
+
+interface SpeechRecognitionResultAlternativeLike {
+  transcript?: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
+  [index: number]: SpeechRecognitionResultAlternativeLike | undefined;
+}
+
+interface SpeechRecognitionResultListLike {
+  length: number;
+  [index: number]: SpeechRecognitionResultLike;
+}
+
+interface SpeechRecognitionEventLike {
+  results: SpeechRecognitionResultListLike;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error?: string;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
+interface WindowWithSpeechAndAudio extends Window {
+  webkitAudioContext?: typeof AudioContext;
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+}
+
+function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const win = window as WindowWithSpeechAndAudio;
+  return win.SpeechRecognition || win.webkitSpeechRecognition;
+}
+
+function getAudioContextConstructor(): typeof AudioContext | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const win = window as WindowWithSpeechAndAudio;
+  return window.AudioContext || win.webkitAudioContext;
+}
 
 export type SpeechPlaybackOutcome =
   | 'played'
@@ -80,7 +136,7 @@ function resolveSpeechSynthesisLang(lang: string, text: string): 'hi-IN' | 'en-I
 }
 
 class SpeechService {
-  private recognition: any = null;
+  private recognition: SpeechRecognitionInstance | null = null;
   private activeVad: VoiceActivityDetector | null = null;
   private activeRecorder: MediaRecorder | null = null;
   private isListening = false;
@@ -155,7 +211,10 @@ class SpeechService {
 
   private async ensureAudioContextRunning(): Promise<AudioContext> {
     if (!this.audioContext || this.audioContext.state === 'closed') {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = getAudioContextConstructor();
+      if (!AudioCtx) {
+        throw new Error('Web Audio is not supported in this browser.');
+      }
       this.audioContext = new AudioCtx();
     }
     if (this.audioContext.state === 'suspended') {
@@ -190,10 +249,7 @@ class SpeechService {
    * Check if browser speech recognition OR MediaRecorder + VAD capture is supported
    */
   public isRecognitionSupported(): boolean {
-    return (
-      typeof window !== 'undefined' &&
-      Boolean((window as any).webkitSpeechRecognition || (window as any).SpeechRecognition)
-    );
+    return Boolean(getSpeechRecognitionConstructor());
   }
 
   public isVadCaptureSupported(): boolean {
@@ -229,14 +285,18 @@ class SpeechService {
       this.stopRecognition();
       this.lastRecognitionStartMs = now;
 
-      const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      const SpeechRec = getSpeechRecognitionConstructor();
+      if (!SpeechRec) {
+        handlers.onError('Speech recognition is not supported in this browser.');
+        return false;
+      }
       const recognition = new SpeechRec();
       this.recognition = recognition;
       recognition.continuous = true;
       recognition.interimResults = true;
 
       let chosenLang = 'en-IN';
-      if (langCode === 'hi-IN' || langCode === ('hi' as any)) {
+      if (langCode === 'hi-IN') {
         chosenLang = 'hi-IN';
       } else if (langCode === 'en-US') {
         chosenLang = 'en-US';
@@ -251,14 +311,15 @@ class SpeechService {
         handlers.onStart();
       };
 
-      recognition.onresult = (event: any) => {
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
         if (this.recognition !== recognition) return;
         let finalTranscript = '';
         let interimTranscript = '';
 
         for (let i = 0; i < event.results.length; ++i) {
-          const piece = event.results[i][0]?.transcript || '';
-          if (event.results[i].isFinal) {
+          const result = event.results[i];
+          const piece = result[0]?.transcript || '';
+          if (result.isFinal) {
             finalTranscript += piece;
           } else {
             interimTranscript += piece;
@@ -271,16 +332,17 @@ class SpeechService {
         }
       };
 
-      recognition.onerror = (event: any) => {
+      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
         if (this.recognition !== recognition) return;
-        console.warn('Speech recognition error:', event.error);
-        if (event.error === 'aborted' || event.error === 'no-speech') {
+        const errCode = event.error || 'unknown';
+        console.warn('Speech recognition error:', errCode);
+        if (errCode === 'aborted' || errCode === 'no-speech') {
           return;
         }
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
           handlers.onError('Microphone permission denied. Please allow microphone access.');
         } else {
-          handlers.onError(`Speech error: ${event.error}`);
+          handlers.onError(`Speech error: ${errCode}`);
         }
       };
 
@@ -293,10 +355,10 @@ class SpeechService {
 
       recognition.start();
       return true;
-    } catch (e: any) {
+    } catch (e: unknown) {
       this.isListening = false;
       this.recognition = null;
-      handlers.onError(e.message || 'Could not start microphone');
+      handlers.onError(getErrorMessage(e, 'Could not start microphone'));
       return false;
     }
   }
@@ -421,8 +483,8 @@ class SpeechService {
           }
           const base64 = btoa(binary);
           handlers.onAudioCaptured(base64, mimeType.split(';')[0] || 'audio/webm', finalDurationMs);
-        } catch (err: any) {
-          handlers.onError(err?.message || 'Failed to encode recorded audio.');
+        } catch (err: unknown) {
+          handlers.onError(getErrorMessage(err, 'Failed to encode recorded audio.'));
         }
       };
 
@@ -437,10 +499,10 @@ class SpeechService {
       recorder.start(150);
       handlers.onRecordingStart();
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
       vad.stop();
       cleanupLocal();
-      handlers.onError(err?.message || 'Could not start microphone recorder.');
+      handlers.onError(getErrorMessage(err, 'Could not start microphone recorder.'));
       return false;
     }
   }
@@ -501,7 +563,7 @@ class SpeechService {
   public async playWavAudio(
     base64Wav: string,
     onEnd?: () => void,
-    onError?: (err: any) => void,
+    onError?: (err: unknown) => void,
     metadata?: WavPlaybackMetadata
   ): Promise<void> {
     this.stopSpeaking();
@@ -575,7 +637,7 @@ class SpeechService {
       source.start(0);
       metadata?.onStart?.();
       this.startUiAudioMeterLoop(token);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (token !== this.playbackToken) return;
       console.error('Audio playback error:', err);
       this.cleanupPlayback(token);
@@ -590,7 +652,7 @@ class SpeechService {
   public async playPcmStream(
     chunks: AsyncIterable<TtsStreamChunk>,
     onEnd?: () => void,
-    onError?: (err: any) => void,
+    onError?: (err: unknown) => void,
     metadata?: WavPlaybackMetadata & { onFirstChunk?: () => void }
   ): Promise<void> {
     this.stopSpeaking();
@@ -707,7 +769,7 @@ class SpeechService {
       streamFinished = true;
       this.lipSyncEngine.updatePcmStreamDuration(token, totalScheduledDurationSec, true);
       tryFinalize();
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (token !== this.playbackToken) return;
       this.cleanupPlayback(token);
       onError?.(err);
@@ -955,7 +1017,7 @@ class SpeechService {
           settle('cancelled');
           return;
         }
-        const errCode = (ev as any)?.error;
+        const errCode: string = ev.error;
         if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
           settle('autoplay-blocked');
         } else if (errCode === 'interrupted' || errCode === 'canceled') {

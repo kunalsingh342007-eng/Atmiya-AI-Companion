@@ -1,13 +1,55 @@
 import {
   Achievement,
+  AVATAR_CLOTHING_STYLES,
+  AVATAR_EMOTIONS,
+  AVATAR_GENDER_VIBES,
+  AVATAR_GESTURE_HINTS,
+  AVATAR_TYPES,
+  CAMERA_FRAMING_PRESETS,
+  ChatMessage,
+  COMPANION_LANGUAGES,
+  COMPANION_PERSONALITIES,
+  CompanionLanguage,
+  CompanionPersonality,
   CompanionSettings,
   ConversationSession,
   GameId,
   GameProgress,
+  InteractionHistoryEntry,
+  PORTRAIT_ACCESSORY_IDS,
+  ROOM_ENVIRONMENT_IDS,
+  ROOM_LIGHTING_MOODS,
   RoomEnvironmentId,
+  SUPPORTED_TTS_VOICES,
+  THEME_MODES,
   UserProfile,
+  VOICE_ENGINES,
 } from '../types/companion';
+import { getErrorName, isPlainObject } from '../utils/errors';
 import { isValidProfileImageUrl } from '../utils/profileImage';
+
+function pickEnum<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  fallback: T
+): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+function clampSpeechRate(value: unknown, fallback = 1.0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0.7, Math.min(1.4, Number(value.toFixed(2))));
+}
+
+function safeRemoveItem(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore storage access errors in restricted browsing contexts
+  }
+}
 
 function sanitizeProfileAvatarUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -121,70 +163,292 @@ function addAchievementIfMissing(
   ];
 }
 
+function sanitizeAvatarConfig(
+  raw: unknown,
+  options: { runMigrations?: boolean; forceCloseUp?: boolean } = {}
+): CompanionSettings['avatarConfig'] {
+  const parsedAvatar = isPlainObject(raw) ? raw : {};
+  const mergedAvatar: CompanionSettings['avatarConfig'] = {
+    ...DEFAULT_AVATAR_CONFIG,
+    genderVibe: pickEnum(parsedAvatar.genderVibe, AVATAR_GENDER_VIBES, DEFAULT_AVATAR_CONFIG.genderVibe),
+    personaName:
+      typeof parsedAvatar.personaName === 'string' && parsedAvatar.personaName.trim()
+        ? parsedAvatar.personaName.trim().slice(0, 60)
+        : DEFAULT_AVATAR_CONFIG.personaName,
+    accentColor:
+      typeof parsedAvatar.accentColor === 'string' && parsedAvatar.accentColor.trim()
+        ? parsedAvatar.accentColor.trim().slice(0, 32)
+        : DEFAULT_AVATAR_CONFIG.accentColor,
+    clothingStyle: pickEnum(
+      parsedAvatar.clothingStyle,
+      AVATAR_CLOTHING_STYLES,
+      DEFAULT_AVATAR_CONFIG.clothingStyle
+    ),
+    outfitColor:
+      typeof parsedAvatar.outfitColor === 'string'
+        ? parsedAvatar.outfitColor
+        : DEFAULT_AVATAR_CONFIG.outfitColor,
+    outfitStyleLabel:
+      typeof parsedAvatar.outfitStyleLabel === 'string'
+        ? parsedAvatar.outfitStyleLabel
+        : DEFAULT_AVATAR_CONFIG.outfitStyleLabel,
+    accessory: pickEnum(
+      parsedAvatar.accessory,
+      PORTRAIT_ACCESSORY_IDS,
+      DEFAULT_AVATAR_CONFIG.accessory ?? 'none'
+    ),
+    defaultCameraPreset: pickEnum(
+      parsedAvatar.defaultCameraPreset,
+      CAMERA_FRAMING_PRESETS,
+      DEFAULT_AVATAR_CONFIG.defaultCameraPreset ?? 'close-up'
+    ),
+    avatarType: pickEnum(
+      parsedAvatar.avatarType,
+      AVATAR_TYPES,
+      DEFAULT_AVATAR_CONFIG.avatarType ?? '3d-glb'
+    ),
+    customImagePath: sanitizeSafeAssetUrl(parsedAvatar.customImagePath, '', true),
+    glbModelPath: sanitizeSafeAssetUrl(
+      parsedAvatar.glbModelPath,
+      DEFAULT_AVATAR_CONFIG.glbModelPath || '/models/atmiya-avatar.glb'
+    ),
+    threeWsAvatarId:
+      typeof parsedAvatar.threeWsAvatarId === 'string'
+        ? parsedAvatar.threeWsAvatarId
+        : DEFAULT_AVATAR_CONFIG.threeWsAvatarId,
+    threeWsModelUrl: sanitizeSafeAssetUrl(
+      parsedAvatar.threeWsModelUrl,
+      DEFAULT_AVATAR_CONFIG.threeWsModelUrl || ''
+    ),
+    threeWsMigrated:
+      typeof parsedAvatar.threeWsMigrated === 'boolean'
+        ? parsedAvatar.threeWsMigrated
+        : DEFAULT_AVATAR_CONFIG.threeWsMigrated,
+    localGlbMigrated:
+      typeof parsedAvatar.localGlbMigrated === 'boolean'
+        ? parsedAvatar.localGlbMigrated
+        : false,
+    seatedDefaultMigrated:
+      typeof parsedAvatar.seatedDefaultMigrated === 'boolean'
+        ? parsedAvatar.seatedDefaultMigrated
+        : false,
+  };
+
+  if (options.runMigrations) {
+    if (!parsedAvatar.localGlbMigrated) {
+      mergedAvatar.avatarType = '3d-glb';
+      mergedAvatar.glbModelPath = mergedAvatar.glbModelPath || '/models/atmiya-avatar.glb';
+      mergedAvatar.localGlbMigrated = true;
+    }
+    if (!parsedAvatar.seatedDefaultMigrated) {
+      mergedAvatar.defaultCameraPreset = 'close-up';
+      mergedAvatar.seatedDefaultMigrated = true;
+    }
+  }
+  if (options.forceCloseUp) {
+    mergedAvatar.defaultCameraPreset = 'close-up';
+  }
+  return mergedAvatar;
+}
+
+function sanitizeRoomConfig(raw: unknown): NonNullable<CompanionSettings['roomConfig']> {
+  const parsedRoom = isPlainObject(raw) ? raw : {};
+  return {
+    environment: pickEnum(
+      parsedRoom.environment,
+      ROOM_ENVIRONMENT_IDS,
+      DEFAULT_ROOM_CONFIG.environment
+    ),
+    lightingMood: pickEnum(
+      parsedRoom.lightingMood,
+      ROOM_LIGHTING_MOODS,
+      DEFAULT_ROOM_CONFIG.lightingMood
+    ),
+  };
+}
+
+function sanitizeSettingsObject(
+  parsed: Record<string, unknown>,
+  options: { runMigrations?: boolean } = {}
+): { resolved: CompanionSettings; needsDarkNavyMigration: boolean } {
+  const needsDarkNavyMigration = Boolean(options.runMigrations && !parsed.darkNavyDefaultMigrated);
+  const resolved: CompanionSettings = {
+    userName: typeof parsed.userName === 'string' ? parsed.userName.slice(0, 80) : '',
+    language: pickEnum(parsed.language, COMPANION_LANGUAGES, DEFAULT_SETTINGS.language),
+    personality: pickEnum(parsed.personality, COMPANION_PERSONALITIES, DEFAULT_SETTINGS.personality),
+    voiceEngine: pickEnum(parsed.voiceEngine, VOICE_ENGINES, DEFAULT_SETTINGS.voiceEngine),
+    selectedVoice: pickEnum(
+      parsed.selectedVoice,
+      SUPPORTED_TTS_VOICES,
+      DEFAULT_SETTINGS.selectedVoice as (typeof SUPPORTED_TTS_VOICES)[number]
+    ),
+    speechRate: clampSpeechRate(parsed.speechRate, DEFAULT_SETTINGS.speechRate),
+    autoSpeakResponse:
+      typeof parsed.autoSpeakResponse === 'boolean'
+        ? parsed.autoSpeakResponse
+        : DEFAULT_SETTINGS.autoSpeakResponse,
+    handsFreeMode:
+      typeof parsed.handsFreeMode === 'boolean'
+        ? parsed.handsFreeMode
+        : DEFAULT_SETTINGS.handsFreeMode,
+    theme: needsDarkNavyMigration
+      ? 'dark'
+      : pickEnum(parsed.theme, THEME_MODES, DEFAULT_SETTINGS.theme),
+    expressionsEnabled:
+      typeof parsed.expressionsEnabled === 'boolean' ? parsed.expressionsEnabled : true,
+    darkNavyDefaultMigrated: true,
+    avatarConfig: sanitizeAvatarConfig(parsed.avatarConfig, {
+      runMigrations: options.runMigrations,
+      forceCloseUp: needsDarkNavyMigration,
+    }),
+    roomConfig: sanitizeRoomConfig(parsed.roomConfig),
+  };
+  return { resolved, needsDarkNavyMigration };
+}
+
+function sanitizeProgressObject(raw: unknown): GameProgress {
+  if (!isPlainObject(raw)) return DEFAULT_PROGRESS;
+  const xp = typeof raw.xp === 'number' && Number.isFinite(raw.xp) && raw.xp >= 0 ? raw.xp : 0;
+  const gamesCompleted =
+    typeof raw.gamesCompleted === 'number' && Number.isFinite(raw.gamesCompleted) && raw.gamesCompleted >= 0
+      ? Math.floor(raw.gamesCompleted)
+      : 0;
+  const existingRooms = Array.isArray(raw.unlockedRoomIds)
+    ? raw.unlockedRoomIds.filter((r): r is RoomEnvironmentId =>
+        typeof r === 'string' && (ROOM_ENVIRONMENT_IDS as readonly string[]).includes(r)
+      )
+    : [];
+
+  const bestScores: Partial<Record<GameId, number>> = {};
+  if (isPlainObject(raw.bestScores)) {
+    const validGameIds: readonly GameId[] = ['memory-match', 'quick-quiz', 'pattern-match'];
+    for (const gameId of validGameIds) {
+      const score = raw.bestScores[gameId];
+      if (typeof score === 'number' && Number.isFinite(score) && score >= 0) {
+        bestScores[gameId] = score;
+      }
+    }
+  }
+
+  const achievements: Achievement[] = Array.isArray(raw.achievements)
+    ? raw.achievements
+        .filter(
+          (a): a is Record<string, unknown> =>
+            isPlainObject(a) && typeof a.id === 'string' && typeof a.title === 'string'
+        )
+        .map((a) => ({
+          id: a.id as string,
+          title: a.title as string,
+          description: typeof a.description === 'string' ? a.description : '',
+          unlockedAt:
+            typeof a.unlockedAt === 'number' && Number.isFinite(a.unlockedAt)
+              ? a.unlockedAt
+              : Date.now(),
+        }))
+    : [];
+
+  const interactionHistory: InteractionHistoryEntry[] = Array.isArray(raw.interactionHistory)
+    ? raw.interactionHistory
+        .filter(
+          (e): e is Record<string, unknown> =>
+            isPlainObject(e) && typeof e.id === 'string' && typeof e.label === 'string'
+        )
+        .map((e) => ({
+          id: e.id as string,
+          label: e.label as string,
+          xpEarned:
+            typeof e.xpEarned === 'number' && Number.isFinite(e.xpEarned) ? e.xpEarned : 0,
+          timestamp:
+            typeof e.timestamp === 'number' && Number.isFinite(e.timestamp)
+              ? e.timestamp
+              : Date.now(),
+        }))
+        .slice(0, 20)
+    : [];
+
+  return {
+    xp,
+    gamesCompleted,
+    bestScores,
+    achievements,
+    unlockedRoomIds: computeUnlockedRooms(xp, existingRooms),
+    interactionHistory,
+  };
+}
+
+function sanitizeConversationList(raw: unknown): ConversationSession[] {
+  if (!Array.isArray(raw)) return [];
+  const now = Date.now();
+  return raw
+    .filter(
+      (c): c is Record<string, unknown> =>
+        isPlainObject(c) && typeof c.id === 'string' && Boolean(c.id.trim())
+    )
+    .map((c) => {
+      const messages: ChatMessage[] = Array.isArray(c.messages)
+        ? c.messages
+            .filter(
+              (m): m is Record<string, unknown> =>
+                isPlainObject(m) &&
+                typeof m.content === 'string' &&
+                (m.role === 'user' || m.role === 'model')
+            )
+            .map((m, idx) => ({
+              id: typeof m.id === 'string' && m.id ? m.id : `msg_${now}_${idx}`,
+              role: m.role as 'user' | 'model',
+              content: m.content as string,
+              timestamp:
+                typeof m.timestamp === 'number' && Number.isFinite(m.timestamp)
+                  ? m.timestamp
+                  : now,
+              ...(typeof m.detectedLanguage === 'string'
+                ? { detectedLanguage: m.detectedLanguage }
+                : {}),
+              ...(typeof m.emotion === 'string' &&
+              (AVATAR_EMOTIONS as readonly string[]).includes(m.emotion)
+                ? { emotion: m.emotion as ChatMessage['emotion'] }
+                : {}),
+              ...(typeof m.emotionIntensity === 'number' && Number.isFinite(m.emotionIntensity)
+                ? { emotionIntensity: Math.max(0, Math.min(1, m.emotionIntensity)) }
+                : {}),
+              ...(typeof m.gestureHint === 'string' &&
+              (AVATAR_GESTURE_HINTS as readonly string[]).includes(m.gestureHint)
+                ? { gestureHint: m.gestureHint as ChatMessage['gestureHint'] }
+                : {}),
+              ...(typeof m.isVoiceInput === 'boolean' ? { isVoiceInput: m.isVoiceInput } : {}),
+            }))
+        : [];
+
+      return {
+        id: c.id as string,
+        title: typeof c.title === 'string' && c.title.trim() ? c.title : 'Conversation',
+        createdAt:
+          typeof c.createdAt === 'number' && Number.isFinite(c.createdAt) ? c.createdAt : now,
+        updatedAt:
+          typeof c.updatedAt === 'number' && Number.isFinite(c.updatedAt) ? c.updatedAt : now,
+        messages,
+        personality: pickEnum(
+          c.personality,
+          COMPANION_PERSONALITIES,
+          DEFAULT_SETTINGS.personality
+        ),
+        language: pickEnum(c.language, COMPANION_LANGUAGES, DEFAULT_SETTINGS.language),
+      };
+    });
+}
+
 export const storage = {
   getSettings(): CompanionSettings {
     try {
       const data = localStorage.getItem(SETTINGS_KEY);
       if (!data) return DEFAULT_SETTINGS;
-      const parsed = JSON.parse(data);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      const parsed: unknown = JSON.parse(data);
+      if (!isPlainObject(parsed)) {
         return DEFAULT_SETTINGS;
       }
-      const parsedAvatar =
-        parsed.avatarConfig && typeof parsed.avatarConfig === 'object' && !Array.isArray(parsed.avatarConfig)
-          ? parsed.avatarConfig
-          : {};
-      const parsedRoom =
-        parsed.roomConfig && typeof parsed.roomConfig === 'object' && !Array.isArray(parsed.roomConfig)
-          ? parsed.roomConfig
-          : {};
-      const mergedAvatar: CompanionSettings['avatarConfig'] = {
-        ...DEFAULT_AVATAR_CONFIG,
-        ...parsedAvatar,
-      };
-      mergedAvatar.customImagePath = sanitizeSafeAssetUrl(
-        mergedAvatar.customImagePath,
-        '',
-        true
-      );
-      mergedAvatar.glbModelPath = sanitizeSafeAssetUrl(
-        mergedAvatar.glbModelPath,
-        DEFAULT_AVATAR_CONFIG.glbModelPath || '/models/atmiya-avatar.glb'
-      );
-      mergedAvatar.threeWsModelUrl = sanitizeSafeAssetUrl(
-        mergedAvatar.threeWsModelUrl,
-        DEFAULT_AVATAR_CONFIG.threeWsModelUrl || ''
-      );
-      if (!parsedAvatar.localGlbMigrated) {
-        mergedAvatar.avatarType = '3d-glb';
-        mergedAvatar.glbModelPath = mergedAvatar.glbModelPath || '/models/atmiya-avatar.glb';
-        mergedAvatar.localGlbMigrated = true;
-      }
-      if (!parsedAvatar.seatedDefaultMigrated) {
-        mergedAvatar.defaultCameraPreset = 'close-up';
-        mergedAvatar.seatedDefaultMigrated = true;
-      }
-      const needsDarkNavyMigration = !parsed.darkNavyDefaultMigrated;
-      if (needsDarkNavyMigration) {
-        mergedAvatar.defaultCameraPreset = 'close-up';
-      }
-      const resolved: CompanionSettings = {
-        ...DEFAULT_SETTINGS,
-        ...parsed,
-        theme: needsDarkNavyMigration
-          ? 'dark'
-          : parsed.theme === 'light' || parsed.theme === 'auto' || parsed.theme === 'dark'
-          ? parsed.theme
-          : 'dark',
-        expressionsEnabled:
-          typeof parsed.expressionsEnabled === 'boolean' ? parsed.expressionsEnabled : true,
-        darkNavyDefaultMigrated: true,
-        avatarConfig: mergedAvatar,
-        roomConfig: {
-          ...DEFAULT_ROOM_CONFIG,
-          ...parsedRoom,
-        },
-      };
+      const { resolved, needsDarkNavyMigration } = sanitizeSettingsObject(parsed, {
+        runMigrations: true,
+      });
       if (needsDarkNavyMigration) {
         try {
           localStorage.setItem(SETTINGS_KEY, JSON.stringify(resolved));
@@ -266,12 +530,12 @@ export const storage = {
       };
       localStorage.setItem(PROFILE_KEY, JSON.stringify(sanitized));
       return { ok: true };
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('Failed to save user profile:', e);
       return {
         ok: false,
         error:
-          e?.name === 'QuotaExceededError'
+          getErrorName(e) === 'QuotaExceededError'
             ? 'Browser storage is full. Try removing or using a smaller profile image.'
             : 'Could not save profile to browser storage.',
       };
@@ -282,25 +546,8 @@ export const storage = {
     try {
       const data = localStorage.getItem(PROGRESS_KEY);
       if (!data) return DEFAULT_PROGRESS;
-      const parsed = JSON.parse(data);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return DEFAULT_PROGRESS;
-      }
-      const xp = typeof parsed.xp === 'number' && parsed.xp >= 0 ? parsed.xp : 0;
-      const existingRooms = Array.isArray(parsed.unlockedRoomIds)
-        ? (parsed.unlockedRoomIds as RoomEnvironmentId[])
-        : [];
-      return {
-        xp,
-        gamesCompleted: typeof parsed.gamesCompleted === 'number' ? parsed.gamesCompleted : 0,
-        bestScores:
-          parsed.bestScores && typeof parsed.bestScores === 'object' ? parsed.bestScores : {},
-        achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
-        unlockedRoomIds: computeUnlockedRooms(xp, existingRooms),
-        interactionHistory: Array.isArray(parsed.interactionHistory)
-          ? parsed.interactionHistory
-          : [],
-      };
+      const parsed: unknown = JSON.parse(data);
+      return sanitizeProgressObject(parsed);
     } catch {
       return DEFAULT_PROGRESS;
     }
@@ -451,19 +698,8 @@ export const storage = {
     try {
       const data = localStorage.getItem(CONVERSATIONS_KEY);
       if (!data) return [];
-      const parsed = JSON.parse(data);
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter((c): c is ConversationSession => Boolean(c && typeof c === 'object' && typeof c.id === 'string'))
-        .map((c) => ({
-          ...c,
-          title: typeof c.title === 'string' ? c.title : 'Conversation',
-          messages: Array.isArray(c.messages)
-            ? c.messages.filter(
-                (m) => Boolean(m && typeof m === 'object' && typeof m.content === 'string' && (m.role === 'user' || m.role === 'model'))
-              )
-            : [],
-        }));
+      const parsed: unknown = JSON.parse(data);
+      return sanitizeConversationList(parsed);
     } catch {
       return [];
     }
@@ -493,9 +729,12 @@ export const storage = {
     }
   },
 
-  createConversation(personality = DEFAULT_SETTINGS.personality, language = DEFAULT_SETTINGS.language): ConversationSession {
+  createConversation(
+    personality: CompanionPersonality = DEFAULT_SETTINGS.personality,
+    language: CompanionLanguage = DEFAULT_SETTINGS.language
+  ): ConversationSession {
     const newConv: ConversationSession = {
-      id: 'conv_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+      id: 'conv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
       title: 'New Conversation',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -524,14 +763,14 @@ export const storage = {
       if (list.length > 0) {
         this.setActiveConversationId(list[0].id);
       } else {
-        localStorage.removeItem(ACTIVE_CONV_ID_KEY);
+        safeRemoveItem(ACTIVE_CONV_ID_KEY);
       }
     }
   },
 
   clearAllConversations(): void {
     this.saveConversations([]);
-    localStorage.removeItem(ACTIVE_CONV_ID_KEY);
+    safeRemoveItem(ACTIVE_CONV_ID_KEY);
   },
 
   exportAllData(): string {
@@ -549,91 +788,45 @@ export const storage = {
 
   importData(jsonString: string): boolean {
     try {
-      const data = JSON.parse(jsonString);
-      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      const data: unknown = JSON.parse(jsonString);
+      if (!isPlainObject(data)) {
         return false;
       }
 
       let importedAny = false;
-      if (data.profile && typeof data.profile === 'object' && !Array.isArray(data.profile)) {
+      if (isPlainObject(data.profile)) {
         this.saveProfile({
           displayName: typeof data.profile.displayName === 'string' ? data.profile.displayName : '',
           avatarDataUrl: sanitizeProfileAvatarUrl(data.profile.avatarDataUrl),
           bio: typeof data.profile.bio === 'string' ? data.profile.bio : '',
           onboardingCompleted: Boolean(data.profile.onboardingCompleted),
-          createdAt: typeof data.profile.createdAt === 'number' ? data.profile.createdAt : Date.now(),
+          createdAt:
+            typeof data.profile.createdAt === 'number' && Number.isFinite(data.profile.createdAt)
+              ? data.profile.createdAt
+              : Date.now(),
           updatedAt: Date.now(),
         });
         importedAny = true;
       }
-      if (data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) {
-        const rawImportedAvatar =
-          data.settings.avatarConfig && typeof data.settings.avatarConfig === 'object'
-            ? data.settings.avatarConfig
-            : {};
-        const mergedSettings: CompanionSettings = {
-          ...DEFAULT_SETTINGS,
-          ...data.settings,
-          theme:
-            data.settings.theme === 'light' || data.settings.theme === 'auto'
-              ? data.settings.theme
-              : 'dark',
-          expressionsEnabled:
-            typeof data.settings.expressionsEnabled === 'boolean'
-              ? data.settings.expressionsEnabled
-              : true,
-          avatarConfig: {
-            ...DEFAULT_AVATAR_CONFIG,
-            ...rawImportedAvatar,
-            customImagePath: sanitizeSafeAssetUrl(rawImportedAvatar.customImagePath, '', true),
-            glbModelPath: sanitizeSafeAssetUrl(
-              rawImportedAvatar.glbModelPath,
-              DEFAULT_AVATAR_CONFIG.glbModelPath || '/models/atmiya-avatar.glb'
-            ),
-            threeWsModelUrl: sanitizeSafeAssetUrl(
-              rawImportedAvatar.threeWsModelUrl,
-              DEFAULT_AVATAR_CONFIG.threeWsModelUrl || ''
-            ),
-          },
-          roomConfig: {
-            ...DEFAULT_ROOM_CONFIG,
-            ...(data.settings.roomConfig && typeof data.settings.roomConfig === 'object'
-              ? data.settings.roomConfig
-              : {}),
-          },
-        };
-        this.saveSettings(mergedSettings);
+      if (isPlainObject(data.settings)) {
+        const { resolved } = sanitizeSettingsObject(data.settings, { runMigrations: false });
+        this.saveSettings(resolved);
         importedAny = true;
       }
       if (Array.isArray(data.conversations)) {
-        const validConversations = data.conversations
-          .filter((c: any): c is ConversationSession => Boolean(c && typeof c === 'object' && typeof c.id === 'string'))
-          .map((c: any) => ({
-            ...c,
-            title: typeof c.title === 'string' ? c.title : 'Conversation',
-            messages: Array.isArray(c.messages) ? c.messages : [],
-          }));
+        const validConversations = sanitizeConversationList(data.conversations);
         this.saveConversations(validConversations);
         if (validConversations.length > 0) {
           this.setActiveConversationId(validConversations[0].id);
         }
         importedAny = true;
       }
-      if (data.progress && typeof data.progress === 'object' && !Array.isArray(data.progress)) {
-        const xp = typeof data.progress.xp === 'number' ? data.progress.xp : 0;
-        const rooms = Array.isArray(data.progress.unlockedRoomIds)
-          ? data.progress.unlockedRoomIds
-          : [];
-        this.saveProgress({
-          ...DEFAULT_PROGRESS,
-          ...data.progress,
-          xp,
-          unlockedRoomIds: computeUnlockedRooms(xp, rooms),
-        });
+      if (isPlainObject(data.progress)) {
+        this.saveProgress(sanitizeProgressObject(data.progress));
         importedAny = true;
       }
       return importedAny;
-    } catch (e) {
+    } catch (e: unknown) {
       console.error('Failed to import data:', e);
       return false;
     }

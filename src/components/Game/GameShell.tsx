@@ -40,9 +40,9 @@ const FallbackLotusMark: React.FC<{ className?: string }> = ({ className = 'w-8 
   >
     <defs>
       <linearGradient id="atmiya-fallback-lotus" x1="10" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#ec4899" />
-        <stop offset="55%" stopColor="#8b5cf6" />
-        <stop offset="100%" stopColor="#f59e0b" />
+        <stop offset="0%" stopColor="#a78bfa" />
+        <stop offset="52%" stopColor="#7c3aed" />
+        <stop offset="100%" stopColor="#22d3ee" />
       </linearGradient>
     </defs>
     <path
@@ -96,7 +96,7 @@ export const GameShell: React.FC<GameShellProps> = ({
       {/* Desktop & Tablet Left Navigation Sidebar (md+) */}
       <aside
         aria-label="Primary companion navigation"
-        className="hidden md:flex flex-col justify-between shrink-0 w-[72px] lg:w-[216px] xl:w-[232px] bg-[var(--bg-surface)] border-r border-[var(--border-hairline)] z-30 py-3.5 px-2.5 lg:px-3.5 transition-colors duration-200"
+        className="hidden md:flex flex-col justify-between shrink-0 w-[74px] lg:w-[220px] xl:w-[236px] bg-[var(--bg-surface)] border-r border-[var(--border-hairline)] z-30 py-4 px-2.5 lg:px-3.5 transition-colors duration-200"
       >
         <div className="space-y-4 min-h-0 flex-1 flex flex-col">
           {/* Ātmiya Brand Logo — adaptive Light & Dark/Night presentation */}
@@ -145,7 +145,7 @@ export const GameShell: React.FC<GameShellProps> = ({
           </button>
 
           {/* Strictly 4 Primary Navigation Sections: Home, History, Play, Settings */}
-          <nav className="space-y-1 flex-1 overflow-y-auto pr-0.5" aria-label="Main sections">
+          <nav className="space-y-1.5 flex-1 overflow-y-auto pr-0.5" aria-label="Main sections">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = item.id === activeTab;
@@ -158,9 +158,9 @@ export const GameShell: React.FC<GameShellProps> = ({
                   aria-current={isActive ? 'page' : undefined}
                   aria-label={item.label}
                   title={item.label}
-                  className={`w-full min-h-[42px] px-2.5 lg:px-3 py-2 rounded-xl flex items-center justify-center lg:justify-start gap-3 text-[13px] transition cursor-pointer whitespace-nowrap border ${
+                  className={`relative w-full min-h-[44px] px-2.5 lg:px-3.5 py-2 rounded-xl flex items-center justify-center lg:justify-start gap-3 text-[13px] transition cursor-pointer whitespace-nowrap border ${
                     isActive
-                      ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white font-semibold shadow-sm'
+                      ? 'atmiya-btn-primary font-semibold'
                       : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] font-medium'
                   }`}
                 >
@@ -170,6 +170,12 @@ export const GameShell: React.FC<GameShellProps> = ({
                     }`}
                   />
                   <span className="hidden lg:inline truncate">{item.label}</span>
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden lg:block ml-auto w-1.5 h-1.5 rounded-full bg-cyan-300/90"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -242,7 +248,7 @@ export const GameShell: React.FC<GameShellProps> = ({
       {/* Mobile Only Compact Bottom Navigation (< md / 768px) */}
       <nav
         aria-label="Mobile companion navigation"
-        className="md:hidden relative z-30 shrink-0 w-full bg-[var(--glass-bg-strong)] border-t border-[var(--border-hairline)] backdrop-blur-md px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+        className="md:hidden relative z-30 shrink-0 w-full bg-[var(--glass-bg-strong)] border-t border-[var(--border-hairline)] backdrop-blur-md px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
       >
         <div className="max-w-2xl mx-auto grid grid-cols-4 gap-1">
           {PRIMARY_NAV_ITEMS.map((item) => {
@@ -255,7 +261,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                 onClick={() => onSelectTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
                 aria-label={item.label}
-                className={`min-h-[44px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                className={`relative min-h-[48px] px-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
                   isActive
                     ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -264,7 +270,7 @@ export const GameShell: React.FC<GameShellProps> = ({
                 <Icon
                   className={`w-4 h-4 shrink-0 ${
                     isActive
-                      ? 'text-[var(--accent-primary)]'
+                      ? 'text-[var(--accent-hover)] dark:text-[var(--accent-cyan)]'
                       : 'text-[var(--text-muted)]'
                   }`}
                 />

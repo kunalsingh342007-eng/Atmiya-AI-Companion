@@ -170,7 +170,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
               onNewChat();
               onClose();
             }}
-            className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white font-semibold text-xs shadow-sm transition cursor-pointer"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2 px-4 rounded-xl atmiya-btn-primary font-semibold text-xs cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>New Conversation</span>
@@ -187,7 +187,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search titles or messages..."
               aria-label="Search conversation sessions"
-              className="w-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] rounded-xl pl-8 pr-8 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition"
+              className="w-full atmiya-input rounded-xl pl-8 pr-8 py-2 text-xs"
             />
             {searchTerm && (
               <button

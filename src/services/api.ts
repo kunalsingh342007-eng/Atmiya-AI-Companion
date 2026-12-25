@@ -1,14 +1,33 @@
-import { 
+import {
   AvatarEmotion,
   AvatarGestureHint,
-  CompanionLanguage, 
-  CompanionPersonality, 
-  ChatMessage, 
-  SystemStatus, 
+  CompanionLanguage,
+  CompanionPersonality,
+  ChatMessage,
+  SUPPORTED_TTS_VOICES,
+  SystemStatus,
 } from '../types/companion';
 import { normalizeStructuredEmotionPayload } from '../components/Avatar/expressionRig';
+import { getErrorMessage, isPlainObject } from '../utils/errors';
 
-const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+function resolveApiBaseUrl(): string {
+  const raw = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return raw;
+    }
+  } catch {
+    if (raw.startsWith('/') && !raw.startsWith('//')) {
+      return raw;
+    }
+  }
+  console.warn('Ignoring invalid VITE_API_BASE_URL; falling back to same-origin API requests.');
+  return '';
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 function apiUrl(path: string): string {
   return API_BASE_URL ? `${API_BASE_URL}${path}` : path;
@@ -33,11 +52,68 @@ export interface TtsStreamChunk {
   sampleRate: number;
 }
 
-async function parseJsonSafe(res: Response): Promise<any> {
+export interface ApiErrorOptions {
+  status?: number;
+  code?: string;
+  retryAfterSeconds?: number;
+  requestId?: string;
+  name?: string;
+}
+
+export class ApiError extends Error {
+  public readonly status?: number;
+  public readonly code?: string;
+  public readonly retryAfterSeconds?: number;
+  public readonly requestId?: string;
+
+  constructor(message: string, opts: ApiErrorOptions = {}) {
+    super(message);
+    this.name = opts.name || 'ApiError';
+    this.status = opts.status;
+    this.code = opts.code;
+    this.retryAfterSeconds = opts.retryAfterSeconds;
+    this.requestId = opts.requestId;
+  }
+}
+
+export function isApiError(err: unknown): err is ApiError {
+  return err instanceof ApiError;
+}
+
+type NdjsonStreamEvent =
+  | { type: 'chunk'; audioBase64: string; mimeType?: string; sampleRate?: number }
+  | { type: 'error'; error?: string; message?: string; retryAfterSeconds?: number }
+  | { type: 'done'; voice?: string; chunkCount?: number };
+
+const DEFAULT_SYSTEM_STATUS: SystemStatus = {
+  isKeyConfigured: false,
+  model: 'gemini-4-hydrogen',
+  ttsModel: 'gemini-3.8-flash-lite-tts',
+  transcribeModel: 'gemini-3.5-transcribe',
+  supportedVoices: [...SUPPORTED_TTS_VOICES],
+};
+
+function readOptionalNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return undefined;
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.trim()) return value;
+  return undefined;
+}
+
+function readRequestId(res: Response): string | undefined {
+  const header = res.headers.get('x-request-id');
+  return header && header.trim() ? header.trim() : undefined;
+}
+
+async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
   const text = await res.text();
   if (!text) return {};
   try {
-    return JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
+    return isPlainObject(parsed) ? parsed : {};
   } catch {
     return { message: text.slice(0, 200) };
   }
@@ -45,16 +121,36 @@ async function parseJsonSafe(res: Response): Promise<any> {
 
 let ttsQuotaCooldownUntil = 0;
 
-function createApiError(
-  message: string,
-  opts: { status?: number; code?: string; retryAfterSeconds?: number; name?: string } = {}
-): Error {
-  const err = new Error(message);
-  if (opts.name) err.name = opts.name;
-  if (opts.status !== undefined) (err as any).status = opts.status;
-  if (opts.code !== undefined) (err as any).code = opts.code;
-  if (opts.retryAfterSeconds !== undefined) (err as any).retryAfterSeconds = opts.retryAfterSeconds;
-  return err;
+function applyTtsQuotaCooldown(retryAfterSeconds?: number): void {
+  const retrySec = retryAfterSeconds && retryAfterSeconds > 0 ? retryAfterSeconds : 900;
+  const boundedCooldownMs = Math.min(Math.max(retrySec, 60), 1800) * 1000;
+  ttsQuotaCooldownUntil = Date.now() + boundedCooldownMs;
+}
+
+function createApiError(message: string, opts: ApiErrorOptions = {}): ApiError {
+  return new ApiError(message, opts);
+}
+
+function parseSystemStatus(raw: unknown): SystemStatus {
+  if (!isPlainObject(raw)) {
+    return { ...DEFAULT_SYSTEM_STATUS, supportedVoices: [...DEFAULT_SYSTEM_STATUS.supportedVoices] };
+  }
+  const voices = Array.isArray(raw.supportedVoices)
+    ? raw.supportedVoices.filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
+    : [];
+  return {
+    isKeyConfigured: Boolean(raw.isKeyConfigured),
+    model: typeof raw.model === 'string' && raw.model.trim() ? raw.model : DEFAULT_SYSTEM_STATUS.model,
+    ttsModel:
+      typeof raw.ttsModel === 'string' && raw.ttsModel.trim()
+        ? raw.ttsModel
+        : DEFAULT_SYSTEM_STATUS.ttsModel,
+    transcribeModel:
+      typeof raw.transcribeModel === 'string' && raw.transcribeModel.trim()
+        ? raw.transcribeModel
+        : DEFAULT_SYSTEM_STATUS.transcribeModel,
+    supportedVoices: voices.length > 0 ? voices : [...DEFAULT_SYSTEM_STATUS.supportedVoices],
+  };
 }
 
 async function fetchWithTimeout(
@@ -81,7 +177,7 @@ async function fetchWithTimeout(
 
   try {
     return await fetch(url, { ...fetchOpts, signal: controller.signal });
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (timedOut && !externalSignal?.aborted) {
       throw createApiError(
         'The AI server took too long to respond. Please try sending your message again.',
@@ -104,23 +200,20 @@ export const api = {
     ttsQuotaCooldownUntil = 0;
   },
 
-  async getStatus(): Promise<SystemStatus> {
+  async getStatus(signal?: AbortSignal): Promise<SystemStatus> {
     try {
-      const res = await fetchWithTimeout(apiUrl('/api/status'), { timeoutMs: 8000 });
+      const res = await fetchWithTimeout(apiUrl('/api/status'), { timeoutMs: 8000, signal });
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
         throw new Error(`Status check failed: ${res.status} ${res.statusText}`);
       }
-      return await res.json();
-    } catch (err: any) {
-      console.warn('Backend status check error:', err);
-      return {
-        isKeyConfigured: false,
-        model: 'gemini-4-hydrogen',
-        ttsModel: 'gemini-3.8-flash-lite-tts',
-        transcribeModel: 'gemini-3.5-transcribe',
-        supportedVoices: ['Kore', 'Puck', 'Fenrir', 'Zephyr', 'Charon'],
-      };
+      return parseSystemStatus(await res.json());
+    } catch (err: unknown) {
+      if (signal?.aborted) {
+        return { ...DEFAULT_SYSTEM_STATUS, supportedVoices: [...DEFAULT_SYSTEM_STATUS.supportedVoices] };
+      }
+      console.warn('Backend status check error:', getErrorMessage(err, 'Unable to reach status endpoint'));
+      return { ...DEFAULT_SYSTEM_STATUS, supportedVoices: [...DEFAULT_SYSTEM_STATUS.supportedVoices] };
     }
   },
 
@@ -166,11 +259,15 @@ export const api = {
 
       const data = await parseJsonSafe(res);
       if (!res.ok) {
-        const err = createApiError(data.message || data.error || 'Failed to send message', {
-          status: res.status,
-          code: data.error,
-          retryAfterSeconds: data.retryAfterSeconds,
-        });
+        const err = createApiError(
+          readOptionalString(data.message) || readOptionalString(data.error) || 'Failed to send message',
+          {
+            status: res.status,
+            code: readOptionalString(data.error),
+            retryAfterSeconds: readOptionalNumber(data.retryAfterSeconds),
+            requestId: readRequestId(res),
+          }
+        );
         const isTransient = res.status === 502 || res.status === 503 || res.status === 504;
         if (isTransient && attempt < maxAttempts - 1) {
           lastError = err;
@@ -180,9 +277,9 @@ export const api = {
       }
 
       const rawReply =
-        typeof data?.reply === 'string'
+        typeof data.reply === 'string'
           ? data.reply
-          : typeof data?.text === 'string'
+          : typeof data.text === 'string'
           ? data.text
           : '';
       if (!rawReply.trim()) {
@@ -191,6 +288,7 @@ export const api = {
           {
             status: 502,
             code: 'EMPTY_RESPONSE',
+            requestId: readRequestId(res),
           }
         );
         if (attempt < maxAttempts - 1) {
@@ -202,12 +300,15 @@ export const api = {
 
       const normalized = normalizeStructuredEmotionPayload(data);
       return {
-        ...data,
         reply: normalized.text,
         emotion: normalized.emotion,
         intensity: normalized.intensity,
         gesture: normalized.gesture,
-      } as ChatResponse;
+        timestamp:
+          typeof data.timestamp === 'string' && data.timestamp
+            ? data.timestamp
+            : new Date().toISOString(),
+      };
     }
 
     throw (
@@ -244,18 +345,23 @@ export const api = {
 
     const data = await parseJsonSafe(res);
     if (!res.ok) {
-      if (res.status === 429 || data.error === 'TTS_QUOTA_EXCEEDED' || data.error === 'QUOTA_EXCEEDED') {
-        const retrySec = Number(data.retryAfterSeconds) || 900;
-        const boundedCooldownMs = Math.min(Math.max(retrySec, 60), 1800) * 1000;
-        ttsQuotaCooldownUntil = Date.now() + boundedCooldownMs;
+      const errCode = readOptionalString(data.error);
+      const retryAfterSeconds = readOptionalNumber(data.retryAfterSeconds);
+      if (res.status === 429 || errCode === 'TTS_QUOTA_EXCEEDED' || errCode === 'QUOTA_EXCEEDED') {
+        applyTtsQuotaCooldown(retryAfterSeconds);
       }
-      throw createApiError(data.message || data.error || 'TTS generation failed', {
+      throw createApiError(readOptionalString(data.message) || errCode || 'TTS generation failed', {
         status: res.status,
-        code: data.error,
-        retryAfterSeconds: data.retryAfterSeconds,
+        code: errCode,
+        retryAfterSeconds,
+        requestId: readRequestId(res),
       });
     }
-    return data;
+    return {
+      audioBase64: typeof data.audioBase64 === 'string' ? data.audioBase64 : '',
+      mimeType: typeof data.mimeType === 'string' ? data.mimeType : 'audio/wav',
+      voice: typeof data.voice === 'string' ? data.voice : params.voice || 'Kore',
+    };
   },
 
   async streamTTS(
@@ -283,15 +389,16 @@ export const api = {
 
     if (!res.ok) {
       const data = await parseJsonSafe(res);
-      if (res.status === 429 || data.error === 'TTS_QUOTA_EXCEEDED' || data.error === 'QUOTA_EXCEEDED') {
-        const retrySec = Number(data.retryAfterSeconds) || 900;
-        const boundedCooldownMs = Math.min(Math.max(retrySec, 60), 1800) * 1000;
-        ttsQuotaCooldownUntil = Date.now() + boundedCooldownMs;
+      const errCode = readOptionalString(data.error);
+      const retryAfterSeconds = readOptionalNumber(data.retryAfterSeconds);
+      if (res.status === 429 || errCode === 'TTS_QUOTA_EXCEEDED' || errCode === 'QUOTA_EXCEEDED') {
+        applyTtsQuotaCooldown(retryAfterSeconds);
       }
-      throw createApiError(data.message || data.error || 'Streaming TTS failed', {
+      throw createApiError(readOptionalString(data.message) || errCode || 'Streaming TTS failed', {
         status: res.status,
-        code: data.error,
-        retryAfterSeconds: data.retryAfterSeconds,
+        code: errCode,
+        retryAfterSeconds,
+        requestId: readRequestId(res),
       });
     }
 
@@ -299,7 +406,7 @@ export const api = {
     // If proxy/backend returned unary WAV JSON instead of NDJSON, adapt seamlessly
     if (contentType.includes('application/json') && !contentType.includes('ndjson')) {
       const jsonData = await parseJsonSafe(res);
-      if (jsonData?.audioBase64) {
+      if (typeof jsonData.audioBase64 === 'string' && jsonData.audioBase64) {
         return (async function* singleWavFallback(): AsyncGenerator<TtsStreamChunk, void, unknown> {
           throw createApiError('STREAM_RETURNED_UNARY_WAV', {
             code: 'STREAM_UNSUPPORTED_PAYLOAD',
@@ -335,9 +442,13 @@ export const api = {
             nlIdx = buffer.indexOf('\n');
             if (!line) continue;
 
-            let parsed: any;
+            let parsed: NdjsonStreamEvent;
             try {
-              parsed = JSON.parse(line);
+              const rawParsed: unknown = JSON.parse(line);
+              if (!isPlainObject(rawParsed) || typeof rawParsed.type !== 'string') {
+                continue;
+              }
+              parsed = rawParsed as unknown as NdjsonStreamEvent;
             } catch {
               continue;
             }
@@ -345,14 +456,19 @@ export const api = {
             if (parsed.type === 'chunk' && typeof parsed.audioBase64 === 'string' && parsed.audioBase64) {
               yield {
                 audioBase64: parsed.audioBase64,
-                sampleRate: typeof parsed.sampleRate === 'number' && parsed.sampleRate > 0 ? parsed.sampleRate : 24000,
+                sampleRate:
+                  typeof parsed.sampleRate === 'number' && parsed.sampleRate > 0
+                    ? parsed.sampleRate
+                    : 24000,
               };
             } else if (parsed.type === 'error') {
               if (parsed.error === 'TTS_QUOTA_EXCEEDED' || parsed.error === 'QUOTA_EXCEEDED') {
-                ttsQuotaCooldownUntil = Date.now() + 900 * 1000;
+                applyTtsQuotaCooldown(parsed.retryAfterSeconds);
               }
               throw createApiError(parsed.message || 'Streaming TTS interrupted.', {
                 code: parsed.error || 'TTS_ERROR',
+                retryAfterSeconds: parsed.retryAfterSeconds,
+                requestId: readRequestId(res),
               });
             } else if (parsed.type === 'done') {
               return;
@@ -363,11 +479,19 @@ export const api = {
         const trailing = buffer.trim();
         if (trailing) {
           try {
-            const parsed = JSON.parse(trailing);
-            if (parsed.type === 'chunk' && typeof parsed.audioBase64 === 'string' && parsed.audioBase64) {
+            const rawTrailing: unknown = JSON.parse(trailing);
+            if (
+              isPlainObject(rawTrailing) &&
+              rawTrailing.type === 'chunk' &&
+              typeof rawTrailing.audioBase64 === 'string' &&
+              rawTrailing.audioBase64
+            ) {
               yield {
-                audioBase64: parsed.audioBase64,
-                sampleRate: typeof parsed.sampleRate === 'number' && parsed.sampleRate > 0 ? parsed.sampleRate : 24000,
+                audioBase64: rawTrailing.audioBase64,
+                sampleRate:
+                  typeof rawTrailing.sampleRate === 'number' && rawTrailing.sampleRate > 0
+                    ? rawTrailing.sampleRate
+                    : 24000,
               };
             }
           } catch {
@@ -401,12 +525,14 @@ export const api = {
 
     const data = await parseJsonSafe(res);
     if (!res.ok) {
-      throw createApiError(data.message || data.error || 'Transcription failed', {
+      const errCode = readOptionalString(data.error);
+      throw createApiError(readOptionalString(data.message) || errCode || 'Transcription failed', {
         status: res.status,
-        code: data.error,
-        retryAfterSeconds: data.retryAfterSeconds,
+        code: errCode,
+        retryAfterSeconds: readOptionalNumber(data.retryAfterSeconds),
+        requestId: readRequestId(res),
       });
     }
-    return data.text || '';
+    return typeof data.text === 'string' ? data.text : '';
   },
 };

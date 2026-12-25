@@ -5,12 +5,12 @@ import {
   Check,
   Volume2,
   VolumeX,
-  Sparkles,
   User,
   Terminal,
 } from 'lucide-react';
 import { speechService } from '../../services/speech';
 import { api } from '../../services/api';
+import { getErrorMessage, getErrorName } from '../../utils/errors';
 
 interface MessageListProps {
   messages: ChatMessage[];
@@ -31,6 +31,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   const [copiedCodeKey, setCopiedCodeKey] = useState<string | null>(null);
   const [localSpeakingMessageId, setLocalSpeakingMessageId] = useState<string | null>(null);
   const speakRequestIdRef = React.useRef<number>(0);
+  const speakAbortRef = React.useRef<AbortController | null>(null);
 
   const activeSpeakingId =
     onReplayMessage !== undefined ? controlledSpeakingMessageId ?? null : localSpeakingMessageId;
@@ -38,6 +39,8 @@ export const MessageList: React.FC<MessageListProps> = ({
   React.useEffect(() => {
     return () => {
       speakRequestIdRef.current += 1;
+      speakAbortRef.current?.abort();
+      speakAbortRef.current = null;
     };
   }, []);
 
@@ -73,12 +76,17 @@ export const MessageList: React.FC<MessageListProps> = ({
     const { id, content: text } = msg;
     if (localSpeakingMessageId === id) {
       speakRequestIdRef.current += 1;
+      speakAbortRef.current?.abort();
+      speakAbortRef.current = null;
       speechService.stopSpeaking();
       setLocalSpeakingMessageId(null);
       return;
     }
 
     const reqId = ++speakRequestIdRef.current;
+    speakAbortRef.current?.abort();
+    const abortCtrl = new AbortController();
+    speakAbortRef.current = abortCtrl;
     speechService.stopSpeaking();
     setLocalSpeakingMessageId(id);
 
@@ -89,11 +97,14 @@ export const MessageList: React.FC<MessageListProps> = ({
 
     if (settings.voiceEngine === 'gemini-native' && !api.isTtsInCooldown()) {
       try {
-        const res = await api.generateTTS({
-          text,
-          voice: settings.selectedVoice || 'Kore',
-        });
-        if (speakRequestIdRef.current !== reqId) return;
+        const res = await api.generateTTS(
+          {
+            text,
+            voice: settings.selectedVoice || 'Kore',
+          },
+          abortCtrl.signal
+        );
+        if (speakRequestIdRef.current !== reqId || abortCtrl.signal.aborted) return;
         if (res.audioBase64) {
           await speechService.playWavAudio(
             res.audioBase64,
@@ -115,9 +126,13 @@ export const MessageList: React.FC<MessageListProps> = ({
           );
           return;
         }
-      } catch (e: any) {
-        if (speakRequestIdRef.current !== reqId) return;
-        console.warn('TTS playback fallback:', e?.message || e);
+      } catch (e: unknown) {
+        if (getErrorName(e) === 'AbortError' || speakRequestIdRef.current !== reqId) return;
+        console.warn('TTS playback fallback:', getErrorMessage(e, 'Playback fallback'));
+      } finally {
+        if (speakAbortRef.current === abortCtrl) {
+          speakAbortRef.current = null;
+        }
       }
     }
 
@@ -146,18 +161,18 @@ export const MessageList: React.FC<MessageListProps> = ({
         return (
           <div
             key={index}
-            className="my-2.5 max-w-full rounded-xl overflow-hidden bg-[#0c1220] border border-slate-700/80 text-xs font-mono"
+            className="my-2.5 max-w-full rounded-xl overflow-hidden bg-[#0a0c16] border border-violet-400/20 text-xs font-mono"
           >
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#121a2d] border-b border-slate-700/80 text-slate-300">
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#121526] border-b border-violet-400/15 text-slate-300">
               <span className="flex items-center gap-1.5 min-w-0 text-[11px] font-sans font-semibold">
-                <Terminal className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                <Terminal className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
                 <span className="truncate">{language || 'code'}</span>
               </span>
               <button
                 type="button"
                 onClick={() => handleCopyCode(codeKey, code)}
                 aria-label={isCodeCopied ? 'Copied code block' : 'Copy code block'}
-                className="text-[11px] text-slate-300 hover:text-white flex items-center gap-1 py-1 px-2 rounded hover:bg-slate-800 transition cursor-pointer shrink-0"
+                className="text-[11px] text-slate-300 hover:text-white flex items-center gap-1 py-1 px-2 rounded hover:bg-white/10 transition cursor-pointer shrink-0"
               >
                 {isCodeCopied ? (
                   <>
@@ -172,7 +187,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                 )}
               </button>
             </div>
-            <pre className="p-3 max-w-full overflow-x-auto text-indigo-100 leading-relaxed">
+            <pre className="p-3 max-w-full overflow-x-auto text-violet-100 leading-relaxed">
               <code>{code}</code>
             </pre>
           </div>
@@ -224,7 +239,7 @@ export const MessageList: React.FC<MessageListProps> = ({
             <div
               className={`max-w-[88%] sm:max-w-[85%] min-w-0 rounded-2xl px-3.5 py-2.5 text-[13px] sm:text-sm transition-colors ${
                 isUser
-                  ? 'bg-[var(--accent-primary)] text-white rounded-tr-sm shadow-xs'
+                  ? 'atmiya-btn-primary rounded-tr-sm'
                   : 'atmiya-card-subtle text-[var(--text-primary)] rounded-tl-sm'
               }`}
             >
@@ -301,14 +316,24 @@ export const MessageList: React.FC<MessageListProps> = ({
         );
       })}
 
-      {/* Thinking Indicator */}
+      {/* Typing Indicator */}
       {isThinking && (
-        <div className="flex items-start gap-2.5">
+        <div role="status" aria-live="polite" className="flex items-start gap-2.5">
           <div className="w-7 h-7 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-ink)] flex items-center justify-center font-display text-xs">
             आ
           </div>
-          <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-sm atmiya-card-subtle text-[var(--text-secondary)] text-xs flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-warm)] animate-spin" />
+          <div className="px-3.5 py-3 rounded-2xl rounded-tl-sm atmiya-card-subtle text-[var(--text-secondary)] text-xs flex items-center gap-2.5">
+            <span aria-hidden="true" className="inline-flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-hover)] atmiya-typing-dot" />
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[var(--accent-cyan)] atmiya-typing-dot"
+                style={{ animationDelay: '0.16s' }}
+              />
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[var(--accent-hover)] atmiya-typing-dot"
+                style={{ animationDelay: '0.32s' }}
+              />
+            </span>
             <span>{settings.avatarConfig.personaName || 'Ātmiya'} is thinking...</span>
           </div>
         </div>

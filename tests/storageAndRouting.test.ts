@@ -135,4 +135,92 @@ describe('Storage Persistence, Sanitization, History/Progress & Direct-Route Map
     assert.equal(savedOk.ok, true);
     assert.equal(storage.getProfile().avatarDataUrl, 'data:image/png;base64,iVBORw0KGgo=');
   });
+
+  it('recovers safely from malformed localStorage payloads and throwing removeItem calls', () => {
+    const ls = (globalThis as unknown as { localStorage: MemoryStorage }).localStorage;
+    ls.setItem(
+      'atmiya_companion_settings_v1',
+      JSON.stringify({
+        language: 'invalid-lang',
+        personality: 'unknown-mode',
+        voiceEngine: 'alien-tts',
+        selectedVoice: 'NonExistentVoice',
+        speechRate: 99,
+        theme: 'purple',
+        darkNavyDefaultMigrated: true,
+        avatarConfig: {
+          defaultCameraPreset: 'orbit-moon',
+          localGlbMigrated: true,
+          seatedDefaultMigrated: true,
+        },
+        roomConfig: { environment: 'mars', lightingMood: 'strobe' },
+      })
+    );
+
+    const settings = storage.getSettings();
+    assert.equal(settings.language, 'auto');
+    assert.equal(settings.personality, 'calm');
+    assert.equal(settings.voiceEngine, 'gemini-native');
+    assert.equal(settings.selectedVoice, 'Kore');
+    assert.equal(settings.speechRate, 1.4);
+    assert.equal(settings.theme, 'dark');
+    assert.equal(settings.avatarConfig.defaultCameraPreset, 'close-up');
+    assert.equal(settings.roomConfig?.environment, 'sunlit-study');
+    assert.equal(settings.roomConfig?.lightingMood, 'natural');
+
+    ls.setItem(
+      'atmiya_game_progress_v1',
+      JSON.stringify({
+        xp: -50,
+        gamesCompleted: 'oops',
+        bestScores: { 'memory-match': 42, 'quick-quiz': -10, 'pattern-match': 'nan' },
+        achievements: [{ bad: true }, { id: 'a1', title: 'Valid', description: 'ok', unlockedAt: 100 }],
+        interactionHistory: [null, { id: 'h1', label: 'Hello', xpEarned: 5, timestamp: 200 }],
+        unlockedRoomIds: ['sunlit-study', 'bogus-room'],
+      })
+    );
+
+    const progress = storage.getProgress();
+    assert.equal(progress.xp, 0);
+    assert.equal(progress.gamesCompleted, 0);
+    assert.equal(progress.bestScores['memory-match'], 42);
+    assert.equal(progress.bestScores['quick-quiz'], undefined);
+    assert.equal(progress.achievements.length, 1);
+    assert.equal(progress.interactionHistory.length, 1);
+    assert.equal(progress.unlockedRoomIds.includes('bogus-room' as never), false);
+
+    // Malformed messages are stripped during import just like getConversations()
+    const ok = storage.importData(
+      JSON.stringify({
+        conversations: [
+          {
+            id: 'c_sanitized',
+            title: '',
+            personality: 'unknown',
+            language: 'unknown',
+            messages: [
+              null,
+              { role: 'system', content: 'bad role' },
+              { role: 'user', content: 'valid msg', emotion: 'bogus', emotionIntensity: 5 },
+            ],
+          },
+        ],
+      })
+    );
+    assert.equal(ok, true);
+    const loaded = storage.getConversations();
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].title, 'Conversation');
+    assert.equal(loaded[0].messages.length, 1);
+    assert.equal(loaded[0].messages[0].content, 'valid msg');
+    assert.equal(loaded[0].messages[0].emotion, undefined);
+    assert.equal(loaded[0].messages[0].emotionIntensity, 1);
+
+    // Throwing localStorage.removeItem never crashes deleteConversation / clearAllConversations
+    ls.removeItem = () => {
+      throw new Error('Storage restricted');
+    };
+    assert.doesNotThrow(() => storage.deleteConversation('c_sanitized'));
+    assert.doesNotThrow(() => storage.clearAllConversations());
+  });
 });

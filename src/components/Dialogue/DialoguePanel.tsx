@@ -302,7 +302,7 @@ export const DialoguePanel: React.FC<DialoguePanelProps> = ({
         )}
 
         {/* Voice + Text Composer Bar */}
-        <div className="flex items-center gap-2 rounded-full atmiya-glass-strong focus-within:border-[var(--accent-primary)] p-1.5 transition-colors">
+        <div className="flex items-center gap-2 rounded-full atmiya-glass-strong focus-within:border-[var(--accent-hover)] focus-within:shadow-[0_0_0_3px_var(--accent-soft)] p-1.5 transition-all">
           {isSpeaking || isPreparingAudio ? (
             <button
               type="button"
@@ -342,7 +342,7 @@ export const DialoguePanel: React.FC<DialoguePanelProps> = ({
                   ? 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-md ring-2 ring-cyan-400/55'
                   : isMicDenied || isMicMuted || isMicUnsupported
                   ? 'bg-amber-50 dark:bg-amber-950/75 hover:bg-amber-100 dark:hover:bg-amber-900 border border-amber-300 dark:border-amber-500/45 text-amber-700 dark:text-amber-200'
-                  : 'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white shadow-sm'
+                  : 'atmiya-btn-primary'
               }`}
             >
               {isMicMuted || isMicDenied || isMicUnsupported ? (
@@ -423,7 +423,7 @@ export const DialoguePanel: React.FC<DialoguePanelProps> = ({
               disabled={!draftText.trim() || isThinking || isPreparingAudio}
               aria-label={isThinking || isPreparingAudio ? 'Processing message' : 'Send message'}
               title={isThinking || isPreparingAudio ? 'Waiting for reply' : 'Send message'}
-              className="h-11 w-11 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:bg-[var(--bg-elevated)] disabled:text-[var(--text-muted)] text-white inline-flex items-center justify-center transition cursor-pointer shrink-0 shadow-sm disabled:shadow-none disabled:cursor-not-allowed"
+              className="h-11 w-11 rounded-full atmiya-btn-primary disabled:bg-none disabled:bg-[var(--bg-elevated)] disabled:text-[var(--text-muted)] disabled:border-[var(--border-hairline)] inline-flex items-center justify-center transition cursor-pointer shrink-0 disabled:shadow-none disabled:cursor-not-allowed"
             >
               {isThinking || isPreparingAudio ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
