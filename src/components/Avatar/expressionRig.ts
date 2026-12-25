@@ -194,7 +194,7 @@ const CHANNEL_ALIASES = {
   cheekSquintLeft: ['cheekSquintLeft', 'CheekSquintLeft'],
   cheekSquintRight: ['cheekSquintRight', 'CheekSquintRight'],
   jawOpen: ['jawOpen', 'JawOpen', 'mouthOpen', 'A', 'Fcl_MTH_A', 'mouth_open'],
-  mouthClose: ['mouthClose', 'MouthClose'],
+  mouthClose: ['mouthClose', 'MouthClose', 'Fcl_MTH_Close'],
   mouthFunnel: ['mouthFunnel', 'MouthFunnel', 'O', 'Fcl_MTH_O'],
   mouthPucker: ['mouthPucker', 'MouthPucker', 'U', 'Fcl_MTH_U'],
   mouthStretchLeft: ['mouthStretchLeft', 'MouthStretchLeft', 'E', 'Fcl_MTH_E'],
@@ -215,7 +215,7 @@ const CHANNEL_ALIASES = {
   eyeLookOutLeft: ['eyeLookOutLeft', 'EyeLookOutLeft'],
   eyeLookInRight: ['eyeLookInRight', 'EyeLookInRight'],
   eyeLookOutRight: ['eyeLookOutRight', 'EyeLookOutRight'],
-  visemeSil: ['viseme_sil'],
+  visemeSil: ['viseme_sil', 'Fcl_MTH_Close'],
   visemePP: ['viseme_PP'],
   visemeFF: ['viseme_FF'],
   visemeTH: ['viseme_TH'],
@@ -225,11 +225,11 @@ const CHANNEL_ALIASES = {
   visemeSS: ['viseme_SS'],
   visemeNN: ['viseme_nn'],
   visemeRR: ['viseme_RR'],
-  visemeAA: ['viseme_aa'],
-  visemeE: ['viseme_E'],
-  visemeI: ['viseme_I'],
-  visemeO: ['viseme_O'],
-  visemeU: ['viseme_U'],
+  visemeAA: ['viseme_aa', 'Fcl_MTH_A', 'aa', 'A'],
+  visemeE: ['viseme_E', 'Fcl_MTH_E', 'ee', 'E'],
+  visemeI: ['viseme_I', 'Fcl_MTH_I', 'ih', 'I'],
+  visemeO: ['viseme_O', 'Fcl_MTH_O', 'oh', 'O'],
+  visemeU: ['viseme_U', 'Fcl_MTH_U', 'ou', 'U'],
 } as const;
 
 export type FacialChannel = keyof typeof CHANNEL_ALIASES;
@@ -489,7 +489,10 @@ export const EXPRESSION_PRESETS: Record<AvatarEmotion, ExpressionPreset> = {
   },
 };
 
+export type RigProfile = 'rpm' | 'vroid' | 'generic';
+
 export interface InspectedRigData {
+  rigProfile: RigProfile;
   morphMeshes: RigMorphEntry[];
   channelBindings: Record<FacialChannel, MorphSlotBinding[]>;
   uniqueMorphSlots: MorphSlotBinding[];
@@ -733,10 +736,18 @@ export function inspectGlbRig(sceneRoot: THREE.Object3D): InspectedRigData {
   const hasChannel = (channel: FacialChannel): boolean => channelBindings[channel].length > 0;
 
   const findFingerChain = (sidePrefix: 'Left' | 'Right', fingerName: string): THREE.Object3D[] => {
+    const shortSide = sidePrefix === 'Left' ? 'L' : 'R';
+    const vroidNames = fingerName === 'Pinky' ? ['Pinky', 'Little'] : [fingerName];
     const chain: THREE.Object3D[] = [];
     for (let seg = 1; seg <= 4; seg += 1) {
-      const pattern = new RegExp(`(^|[._:-])${sidePrefix}Hand${fingerName}${seg}$`, 'i');
-      const bone = findFirstBone(sceneRoot, boundBones, [pattern]);
+      const patterns: RegExp[] = [
+        new RegExp(`(^|[._:-])${sidePrefix}Hand${fingerName}${seg}$`, 'i'),
+      ];
+      for (const vn of vroidNames) {
+        patterns.push(new RegExp(`(^|[._:-])${shortSide}_${vn}${seg}$`, 'i'));
+        patterns.push(new RegExp(`^J_Bip_${shortSide}_${vn}${seg}$`, 'i'));
+      }
+      const bone = findFirstBone(sceneRoot, boundBones, patterns);
       if (bone) chain.push(bone);
     }
     return chain;
@@ -761,37 +772,122 @@ export function inspectGlbRig(sceneRoot: THREE.Object3D): InspectedRigData {
   const bones: DetectedRigBones = {
     hips: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])hips$/i]),
     spine: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])spine$/i, /mixamorig:?spine$/i]),
-    spine1: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])spine1$/i, /mixamorig:?spine1$/i]),
+    spine1: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])spine1$/i,
+      /mixamorig:?spine1$/i,
+      /(^|[._:-])chest$/i,
+    ]),
     spine2: findFirstBone(sceneRoot, boundBones, [
       /(^|[._:-])spine2$/i,
       /mixamorig:?spine2$/i,
-      /upperchest|chest/i,
+      /(^|[._:-])upperchest$/i,
     ]),
     neck: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])neck$/i, /mixamorig:?neck$/i]),
     head: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])head$/i, /mixamorig:?head$/i, /bip01.*head$/i]),
     headTop: findFirstBone(sceneRoot, boundBones, [/headtop_end/i]),
-    leftEye: findFirstBone(sceneRoot, boundBones, [/lefteye|eye_l|eye\.l|l_eye/i]),
-    rightEye: findFirstBone(sceneRoot, boundBones, [/righteye|eye_r|eye\.r|r_eye/i]),
+    leftEye: findFirstBone(sceneRoot, boundBones, [/lefteye|j_adj_l_faceeye|eye_l|eye\.l|l_eye/i]),
+    rightEye: findFirstBone(sceneRoot, boundBones, [/righteye|j_adj_r_faceeye|eye_r|eye\.r|r_eye/i]),
     jaw: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])jaw$/i, /chin/i]),
-    leftShoulder: findFirstBone(sceneRoot, boundBones, [/^leftshoulder$/i, /clavicle_l|shoulder_l/i]),
-    leftArm: findFirstBone(sceneRoot, boundBones, [/^leftarm$/i, /upperarm_l|arm_l/i]),
-    leftForeArm: findFirstBone(sceneRoot, boundBones, [/^leftforearm$/i, /forearm_l|lowerarm_l/i]),
-    leftHand: findFirstBone(sceneRoot, boundBones, [/^lefthand$/i, /hand_l/i]),
-    rightShoulder: findFirstBone(sceneRoot, boundBones, [/^rightshoulder$/i, /clavicle_r|shoulder_r/i]),
-    rightArm: findFirstBone(sceneRoot, boundBones, [/^rightarm$/i, /upperarm_r|arm_r/i]),
-    rightForeArm: findFirstBone(sceneRoot, boundBones, [/^rightforearm$/i, /forearm_r|lowerarm_r/i]),
-    rightHand: findFirstBone(sceneRoot, boundBones, [/^righthand$/i, /hand_r/i]),
+    leftShoulder: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])leftshoulder$/i,
+      /^j_bip_l_shoulder$/i,
+      /clavicle_l|shoulder_l/i,
+    ]),
+    leftArm: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])leftarm$/i,
+      /(^|[._:-])leftupperarm$/i,
+      /^j_bip_l_upperarm$/i,
+      /upperarm_l|arm_l|upper_arm\.l/i,
+    ]),
+    leftForeArm: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])leftforearm$/i,
+      /(^|[._:-])leftlowerarm$/i,
+      /^j_bip_l_lowerarm$/i,
+      /forearm_l|lowerarm_l|forearm\.l/i,
+    ]),
+    leftHand: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])lefthand$/i,
+      /^j_bip_l_hand$/i,
+      /hand_l|hand\.l/i,
+    ]),
+    rightShoulder: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])rightshoulder$/i,
+      /^j_bip_r_shoulder$/i,
+      /clavicle_r|shoulder_r/i,
+    ]),
+    rightArm: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])rightarm$/i,
+      /(^|[._:-])rightupperarm$/i,
+      /^j_bip_r_upperarm$/i,
+      /upperarm_r|arm_r|upper_arm\.r/i,
+    ]),
+    rightForeArm: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])rightforearm$/i,
+      /(^|[._:-])rightlowerarm$/i,
+      /^j_bip_r_lowerarm$/i,
+      /forearm_r|lowerarm_r|forearm\.r/i,
+    ]),
+    rightHand: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])righthand$/i,
+      /^j_bip_r_hand$/i,
+      /hand_r|hand\.r/i,
+    ]),
     leftFingers,
     rightFingers,
-    leftUpLeg: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])leftupleg$/i, /thigh_l|upleg_l/i]),
-    leftLeg: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])leftleg$/i, /calf_l|shin_l|knee_l/i]),
-    leftFoot: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])leftfoot$/i, /foot_l|ankle_l/i]),
-    leftToeBase: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])lefttoebase$/i, /toe_l|ball_l/i]),
-    rightUpLeg: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])rightupleg$/i, /thigh_r|upleg_r/i]),
-    rightLeg: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])rightleg$/i, /calf_r|shin_r|knee_r/i]),
-    rightFoot: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])rightfoot$/i, /foot_r|ankle_r/i]),
-    rightToeBase: findFirstBone(sceneRoot, boundBones, [/(^|[._:-])righttoebase$/i, /toe_r|ball_r/i]),
+    leftUpLeg: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])leftupleg$/i,
+      /(^|[._:-])leftupperleg$/i,
+      /^j_bip_l_upperleg$/i,
+      /thigh_l|upleg_l/i,
+    ]),
+    leftLeg: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])leftleg$/i,
+      /(^|[._:-])leftlowerleg$/i,
+      /^j_bip_l_lowerleg$/i,
+      /calf_l|shin_l|knee_l/i,
+    ]),
+    leftFoot: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])leftfoot$/i,
+      /^j_bip_l_foot$/i,
+      /foot_l|ankle_l/i,
+    ]),
+    leftToeBase: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])lefttoebase$/i,
+      /(^|[._:-])lefttoes$/i,
+      /^j_bip_l_toebase$/i,
+      /toe_l|ball_l/i,
+    ]),
+    rightUpLeg: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])rightupleg$/i,
+      /(^|[._:-])rightupperleg$/i,
+      /^j_bip_r_upperleg$/i,
+      /thigh_r|upleg_r/i,
+    ]),
+    rightLeg: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])rightleg$/i,
+      /(^|[._:-])rightlowerleg$/i,
+      /^j_bip_r_lowerleg$/i,
+      /calf_r|shin_r|knee_r/i,
+    ]),
+    rightFoot: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])rightfoot$/i,
+      /^j_bip_r_foot$/i,
+      /foot_r|ankle_r/i,
+    ]),
+    rightToeBase: findFirstBone(sceneRoot, boundBones, [
+      /(^|[._:-])righttoebase$/i,
+      /(^|[._:-])righttoes$/i,
+      /^j_bip_r_toebase$/i,
+      /toe_r|ball_r/i,
+    ]),
   };
+
+  // Detect rig profile strictly from actual bone & morph conventions so arm/finger/leg axes stay anatomically valid
+  const hasVroidBones = boundBones.some((b) => /^J_Bip_/i.test(b.name || ''));
+  const hasVroidMorphs = Array.from(availableMorphKeys).some((k) => k.startsWith('Fcl_'));
+  const hasRpmMorphs = availableMorphKeys.has('viseme_aa') || availableMorphKeys.has('eyeBlinkLeft');
+  const rigProfile: RigProfile =
+    hasVroidBones || hasVroidMorphs ? 'vroid' : hasRpmMorphs ? 'rpm' : 'generic';
 
   const boneInitialRotations = new Map<THREE.Object3D, THREE.Euler>();
   const boneInitialQuaternions = new Map<THREE.Object3D, THREE.Quaternion>();
@@ -1010,16 +1106,20 @@ export function inspectGlbRig(sceneRoot: THREE.Object3D): InspectedRigData {
     limitations: fullBodyLimitations,
   };
 
-  const activeVisemeMorphs = SUPPORTED_VISEME_NAMES.filter((name) =>
-    availableMorphKeys.has(name)
-  );
+  const activeVisemeMorphsSet = new Set<string>();
+  for (const vName of SUPPORTED_VISEME_NAMES) {
+    const ch = VISEME_CHANNEL_BY_NAME[vName];
+    const matched = CHANNEL_ALIASES[ch].find((alias) => availableMorphKeys.has(alias));
+    if (matched) activeVisemeMorphsSet.add(matched);
+  }
+  const activeVisemeMorphs = Array.from(activeVisemeMorphsSet);
 
   const verifiedCoreMorphs: VerifiedCoreMorphs = {
-    eyeBlinkLeft: availableMorphKeys.has('eyeBlinkLeft'),
-    eyeBlinkRight: availableMorphKeys.has('eyeBlinkRight'),
-    jawOpen: availableMorphKeys.has('jawOpen'),
-    mouthSmileLeft: availableMorphKeys.has('mouthSmileLeft'),
-    mouthSmileRight: availableMorphKeys.has('mouthSmileRight'),
+    eyeBlinkLeft: hasChannel('blinkLeft'),
+    eyeBlinkRight: hasChannel('blinkRight'),
+    jawOpen: hasChannel('jawOpen'),
+    mouthSmileLeft: hasChannel('smileLeft'),
+    mouthSmileRight: hasChannel('smileRight'),
     visemes: [...activeVisemeMorphs],
   };
 
@@ -1035,6 +1135,12 @@ export function inspectGlbRig(sceneRoot: THREE.Object3D): InspectedRigData {
         ...CHANNEL_ALIASES.mouthRollLower,
         ...CHANNEL_ALIASES.mouthLowerDownLeft,
         ...CHANNEL_ALIASES.mouthUpperUpLeft,
+        ...CHANNEL_ALIASES.visemeAA,
+        ...CHANNEL_ALIASES.visemeE,
+        ...CHANNEL_ALIASES.visemeI,
+        ...CHANNEL_ALIASES.visemeO,
+        ...CHANNEL_ALIASES.visemeU,
+        ...CHANNEL_ALIASES.visemeSil,
         ...SUPPORTED_VISEME_NAMES,
       ] as string[]
     ).includes(k)
@@ -1049,7 +1155,7 @@ export function inspectGlbRig(sceneRoot: THREE.Object3D): InspectedRigData {
   const hasVisemeMorphs = activeVisemeMorphs.length > 0;
   const hasSmileMorphs = hasChannel('smileLeft') || hasChannel('smileRight');
   const hasJawBone = Boolean(bones.jaw);
-  const hasEyeBones = Boolean(bones.leftEye || bones.rightEye || availableMorphKeys.has('eyeLookUpLeft'));
+  const hasEyeBones = Boolean(bones.leftEye || bones.rightEye || hasChannel('eyeLookUpLeft'));
   const hasHeadBone = Boolean(bones.head);
   const hasNeckBone = Boolean(bones.neck);
   const hasSpineChain = Boolean(bones.spine && bones.spine1 && bones.spine2);
@@ -1077,6 +1183,7 @@ export function inspectGlbRig(sceneRoot: THREE.Object3D): InspectedRigData {
   }
 
   return {
+    rigProfile,
     morphMeshes,
     channelBindings,
     uniqueMorphSlots,
@@ -1136,6 +1243,35 @@ export function applyStaticRelaxedArmPose(rig: InspectedRigData): void {
     _armStaticQuat.setFromEuler(_armStaticEuler);
     bone.quaternion.copy(baseQ).multiply(_armStaticQuat);
   };
+
+  if (rig.rigProfile === 'vroid') {
+    // VRoid J_Bip T-pose: Left arm extends +X (lower with -Z), Right arm extends -X (lower with +Z)
+    applyDelta(rig.bones.leftShoulder, 0, 0, 0);
+    applyDelta(rig.bones.leftArm, 0, -0.06, -1.24);
+    applyDelta(rig.bones.leftForeArm, 0, -0.2, 0.04);
+    applyDelta(rig.bones.leftHand, 0, 0, -0.04);
+
+    applyDelta(rig.bones.rightShoulder, 0, 0, 0);
+    applyDelta(rig.bones.rightArm, 0, 0.06, 1.24);
+    applyDelta(rig.bones.rightForeArm, 0, 0.2, -0.04);
+    applyDelta(rig.bones.rightHand, 0, 0, 0.04);
+
+    const applyRelaxedVroidFingers = (fingers: HandFingerRig, signZ: number) => {
+      const curls = [0.16, 0.2, 0.12];
+      [fingers.index, fingers.middle, fingers.ring, fingers.pinky].forEach((chain) => {
+        for (let i = 0; i < Math.min(3, chain.length); i += 1) {
+          applyDelta(chain[i], 0, 0, curls[i] * signZ);
+        }
+      });
+      for (let i = 0; i < Math.min(2, fingers.thumb.length); i += 1) {
+        applyDelta(fingers.thumb[i], 0, (i === 0 ? 0.08 : 0.1) * signZ, 0);
+      }
+    };
+
+    applyRelaxedVroidFingers(rig.bones.leftFingers, -1);
+    applyRelaxedVroidFingers(rig.bones.rightFingers, 1);
+    return;
+  }
 
   applyDelta(rig.bones.leftShoulder, 0, 0, 0);
   applyDelta(rig.bones.leftArm, 1.16, 0, 0.08);
@@ -1555,10 +1691,21 @@ export function applyViseme(
   visemeName: VisemeMorphName | null,
   weight = 0.6
 ): void {
+  const touched = new Set<MorphSlotBinding>();
   for (let i = 0; i < SUPPORTED_VISEME_NAMES.length; i += 1) {
     const v = SUPPORTED_VISEME_NAMES[i];
-    if (rig.availableMorphKeys.has(v)) {
-      setMorphTargetWeight(rig, v, v === visemeName ? weight : 0);
+    const ch = VISEME_CHANNEL_BY_NAME[v];
+    const bindings = rig.channelBindings[ch];
+    if (bindings.length === 0) continue;
+    const targetWeight = v === visemeName ? weight : 0;
+    for (let j = 0; j < bindings.length; j += 1) {
+      const slot = bindings[j];
+      if (v === visemeName) {
+        slot.influences[slot.index] = targetWeight;
+        touched.add(slot);
+      } else if (!touched.has(slot)) {
+        slot.influences[slot.index] = 0;
+      }
     }
   }
 }
@@ -1956,6 +2103,25 @@ export function updateExpressionRig(params: {
         jawDamping = true;
       }
     }
+  }
+
+  // 7. Conservative eye-bone gaze fallback when eyeLook* morph targets are absent (e.g. VRoid J_Adj_*_FaceEye)
+  const hasEyeLookMorphs =
+    rig.channelBindings.eyeLookUpLeft.length > 0 ||
+    rig.channelBindings.eyeLookInLeft.length > 0;
+  if (rig.rigProfile === 'vroid' && !hasEyeLookMorphs && (rig.bones.leftEye || rig.bones.rightEye)) {
+    const eyeYaw = prefersReducedMotion ? 0 : THREE.MathUtils.clamp(runtime.gazeX * 0.9, -0.055, 0.055);
+    const eyePitch = prefersReducedMotion ? 0 : THREE.MathUtils.clamp(-runtime.gazeY * 0.75, -0.04, 0.04);
+    const applyEye = (eyeBone: THREE.Object3D | null) => {
+      if (!eyeBone) return;
+      const baseQ = rig.boneInitialQuaternions.get(eyeBone);
+      if (!baseQ) return;
+      _deltaEuler.set(eyePitch, eyeYaw, 0, 'YXZ');
+      _deltaQuat.setFromEuler(_deltaEuler);
+      eyeBone.quaternion.copy(baseQ).multiply(_deltaQuat);
+    };
+    applyEye(rig.bones.leftEye);
+    applyEye(rig.bones.rightEye);
   }
 
   return {
@@ -2387,6 +2553,105 @@ export function updateArmHandRig(params: {
 
     const sideGestureFade = activeSide === side ? Math.max(0, 1 - gestureHoldBlend) : 1;
 
+    if (rig.rigProfile === 'vroid') {
+      // VRoid J_Bip T-pose axes: arms extend ±X; Z lowers/raises arms, Y swings forward/back
+      const isSeated = postureMode === 'seated';
+      let shX = 0;
+      let shY = 0;
+      let shZ = 0.015 * armBreath * m * sideGestureFade;
+      let armX = 0;
+      let armY = (isSeated ? 0.28 : 0.06) * m + 0.008 * armSway * m * sideGestureFade;
+      let armZ = ((isSeated ? 1.1 : 1.24) - 0.014 * armBreath * sideGestureFade) * m;
+      let foreX = 0;
+      let foreY = ((isSeated ? 0.92 : 0.2) + 0.016 * armSway * sideGestureFade) * m;
+      let foreZ = (isSeated ? 0.08 : -0.04) * m;
+      let handX = 0.008 * armSway * sideGestureFade;
+      let handY = (isSeated ? -0.06 : 0) * m;
+      let handZ = 0.04 * m;
+
+      if (activeSide === side && gestureHoldBlend > 0.001) {
+        let gShY = 0;
+        let gShZ = 0;
+        let gArmX = 0;
+        let gArmY = armY;
+        let gArmZ = armZ;
+        let gForeX = 0;
+        let gForeY = foreY;
+        let gForeZ = foreZ;
+        let gHandX = 0;
+        let gHandY = 0;
+        let gHandZ = handZ;
+
+        switch (runtime.armGesture) {
+          case 'wave':
+            gShY = 0.08 * m;
+            gShZ = -0.1 * m;
+            gArmY = 0.36 * m;
+            gArmZ = 0.32 * m;
+            gForeY = 0.24 * m;
+            gForeZ = (-1.42 + waveOscillation * 0.32) * m;
+            gHandX = 0.05;
+            gHandY = 0.1 * m;
+            gHandZ = waveOscillation * 0.85 * m;
+            break;
+          case 'open-palm':
+            gShY = 0.08 * m;
+            gShZ = -0.05 * m;
+            gArmY = 0.52 * m;
+            gArmZ = 0.78 * m;
+            gForeY = 1.08 * m;
+            gForeZ = -0.18 * m;
+            gHandX = -0.18;
+            gHandY = -0.12 * m;
+            gHandZ = 0;
+            break;
+          case 'raise-hand':
+            gShY = 0.08 * m;
+            gShZ = -0.14 * m;
+            gArmY = 0.3 * m;
+            gArmZ = -0.18 * m;
+            gForeY = 0.25 * m;
+            gForeZ = -1.05 * m;
+            gHandX = 0.04;
+            gHandY = 0;
+            gHandZ = 0;
+            break;
+          case 'conversational':
+            gShY = 0.05 * m;
+            gShZ = -0.03 * m;
+            gArmY = 0.34 * m;
+            gArmZ = 0.96 * m;
+            gForeY = (0.98 + gestureConversePulse * 1.4) * m;
+            gForeZ = -0.15 * m;
+            gHandX = -0.08 - gestureConversePulse * 0.5;
+            gHandY = 0.06 * m;
+            gHandZ = 0;
+            break;
+          default:
+            break;
+        }
+
+        const w = gestureHoldBlend;
+        shY = THREE.MathUtils.lerp(shY, gShY, w);
+        shZ = THREE.MathUtils.lerp(shZ, gShZ, w);
+        armX = THREE.MathUtils.lerp(armX, gArmX, w);
+        armY = THREE.MathUtils.lerp(armY, gArmY, w);
+        armZ = THREE.MathUtils.lerp(armZ, gArmZ, w);
+        foreX = THREE.MathUtils.lerp(foreX, gForeX, w);
+        foreY = THREE.MathUtils.lerp(foreY, gForeY, w);
+        foreZ = THREE.MathUtils.lerp(foreZ, gForeZ, w);
+        handX = THREE.MathUtils.lerp(handX, gHandX, w);
+        handY = THREE.MathUtils.lerp(handY, gHandY, w);
+        handZ = THREE.MathUtils.lerp(handZ, gHandZ, w);
+      }
+
+      driveBone(shoulder, shX, shY, shZ, slerpAlphaArm);
+      driveBone(arm, armX, armY, armZ, slerpAlphaArm);
+      driveBone(foreArm, foreX, foreY, foreZ, slerpAlphaArm);
+      driveBone(hand, handX, handY, handZ, slerpAlphaHand);
+      return;
+    }
+
     // Seated resting baseline gently aligns hands above chair armrests without clipping
     const isSeated = postureMode === 'seated';
     let shX = 0.008 * armBreath * sideGestureFade;
@@ -2516,11 +2781,17 @@ export function updateArmHandRig(params: {
 
     const driveChain = (
       chain: THREE.Object3D[],
-      xAngles: readonly [number, number, number],
-      zBase = 0
+      angles: readonly [number, number, number],
+      spread = 0
     ) => {
-      for (let i = 0; i < Math.min(3, chain.length); i += 1) {
-        driveBone(chain[i], xAngles[i], 0, i === 0 ? zBase : 0, slerpAlphaHand);
+      if (rig.rigProfile === 'vroid') {
+        for (let i = 0; i < Math.min(3, chain.length); i += 1) {
+          driveBone(chain[i], 0, i === 0 ? spread : 0, angles[i] * m, slerpAlphaHand);
+        }
+      } else {
+        for (let i = 0; i < Math.min(3, chain.length); i += 1) {
+          driveBone(chain[i], angles[i], 0, i === 0 ? spread : 0, slerpAlphaHand);
+        }
       }
     };
 
@@ -2530,13 +2801,17 @@ export function updateArmHandRig(params: {
       driveChain(fingers.ring, [0.06, 0.08, 0.05], 0.04 * m);
       driveChain(fingers.pinky, [0.08, 0.1, 0.06], 0.08 * m);
       for (let i = 0; i < Math.min(2, fingers.thumb.length); i += 1) {
-        driveBone(
-          fingers.thumb[i],
-          i === 0 ? 0.04 : 0.05,
-          0,
-          i === 0 ? -0.1 * m : 0,
-          slerpAlphaHand
-        );
+        if (rig.rigProfile === 'vroid') {
+          driveBone(fingers.thumb[i], 0, (i === 0 ? -0.06 : -0.05) * m, 0, slerpAlphaHand);
+        } else {
+          driveBone(
+            fingers.thumb[i],
+            i === 0 ? 0.04 : 0.05,
+            0,
+            i === 0 ? -0.1 * m : 0,
+            slerpAlphaHand
+          );
+        }
       }
     } else if (effectiveHandPose === 'curl') {
       driveChain(fingers.index, [0.55, 0.72, 0.52]);
@@ -2544,13 +2819,17 @@ export function updateArmHandRig(params: {
       driveChain(fingers.ring, [0.62, 0.78, 0.56]);
       driveChain(fingers.pinky, [0.65, 0.8, 0.58]);
       for (let i = 0; i < Math.min(2, fingers.thumb.length); i += 1) {
-        driveBone(
-          fingers.thumb[i],
-          i === 0 ? 0.22 : 0.34,
-          0,
-          i === 0 ? 0.26 * m : 0.1 * m,
-          slerpAlphaHand
-        );
+        if (rig.rigProfile === 'vroid') {
+          driveBone(fingers.thumb[i], 0, (i === 0 ? 0.24 : 0.34) * m, 0, slerpAlphaHand);
+        } else {
+          driveBone(
+            fingers.thumb[i],
+            i === 0 ? 0.22 : 0.34,
+            0,
+            i === 0 ? 0.26 * m : 0.1 * m,
+            slerpAlphaHand
+          );
+        }
       }
     } else {
       // Natural soft relaxed hand
@@ -2559,7 +2838,11 @@ export function updateArmHandRig(params: {
       driveChain(fingers.ring, [0.22, 0.26, 0.16]);
       driveChain(fingers.pinky, [0.25, 0.28, 0.18]);
       for (let i = 0; i < Math.min(2, fingers.thumb.length); i += 1) {
-        driveBone(fingers.thumb[i], i === 0 ? 0.08 : 0.1, 0, 0, slerpAlphaHand);
+        if (rig.rigProfile === 'vroid') {
+          driveBone(fingers.thumb[i], 0, (i === 0 ? 0.08 : 0.1) * m, 0, slerpAlphaHand);
+        } else {
+          driveBone(fingers.thumb[i], i === 0 ? 0.08 : 0.1, 0, 0, slerpAlphaHand);
+        }
       }
     }
   };
@@ -2754,18 +3037,20 @@ export function updateFullBodyAndLowerRig(params: {
     rFootRoll = -0.004 * sway * weightShiftFactor;
     rToeComp = -0.004 * sway * weightShiftFactor;
   } else {
+    // VRoid J_Bip leg bones extend -Y with identity orientation (-X swings forward, +X bends knee back)
+    const legPitchSign = rig.rigProfile === 'vroid' ? -1 : 1;
     const leftWeightRelease = Math.max(0, sway) * weightShiftFactor;
     const rightWeightRelease = Math.max(0, -sway) * weightShiftFactor;
     const baseKneeSoft = 0.025 * Math.min(1.2, intensityScale) * (runtime.idleEnabled && !prefersReducedMotion ? 1 : 0) * weightShiftFactor;
 
-    lHipBend = baseKneeSoft + 0.042 * leftWeightRelease;
+    lHipBend = (baseKneeSoft + 0.042 * leftWeightRelease) * legPitchSign;
     lKneeBend = -2.0 * lHipBend;
     lFootComp = 0.95 * lHipBend;
     lFootRoll = -0.01 * sway * weightShiftFactor;
     lToeComp = -0.15 * lHipBend;
     lHipSpreadZ = 0.018 * weightShiftFactor + 0.008 * leftWeightRelease;
 
-    rHipBend = baseKneeSoft + 0.042 * rightWeightRelease;
+    rHipBend = (baseKneeSoft + 0.042 * rightWeightRelease) * legPitchSign;
     rKneeBend = -2.0 * rHipBend;
     rFootComp = 0.95 * rHipBend;
     rFootRoll = -0.01 * sway * weightShiftFactor;

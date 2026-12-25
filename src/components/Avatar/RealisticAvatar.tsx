@@ -324,14 +324,21 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
         }
 
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        let hasAlphaBlend = false;
         mats.forEach((mat) => {
           if (mat) {
             materialsSet.add(mat.name || mat.type);
             if ('envMapIntensity' in mat) {
               (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.56;
             }
+            if (mat.transparent && !(mat.alphaTest > 0)) {
+              hasAlphaBlend = true;
+            }
           }
         });
+        if (hasAlphaBlend) {
+          mesh.castShadow = false;
+        }
       }
     });
 
