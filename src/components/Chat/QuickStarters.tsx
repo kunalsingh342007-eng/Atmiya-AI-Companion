@@ -96,9 +96,9 @@ export const QuickStarters: React.FC<QuickStartersProps> = ({
               key={item.label}
               type="button"
               onClick={() => onSelectPrompt(item.text)}
-              className="w-full min-h-[40px] text-left px-3 py-2 rounded-xl atmiya-card-subtle hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] transition cursor-pointer flex items-center gap-2.5"
+              className="w-full min-h-[44px] sm:min-h-[40px] text-left px-3.5 py-2.5 rounded-xl atmiya-card-subtle hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] transition cursor-pointer flex items-center gap-2.5"
             >
-              <Icon className={`w-3.5 h-3.5 shrink-0 ${item.iconColor}`} />
+              <Icon className={`w-4 h-4 shrink-0 ${item.iconColor}`} />
               <span className="text-xs font-medium text-[var(--text-primary)] truncate">
                 {item.label}
               </span>

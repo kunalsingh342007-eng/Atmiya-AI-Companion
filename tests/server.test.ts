@@ -9,10 +9,12 @@ process.env.ALLOWED_ORIGIN = 'https://app.atmiya.test';
 process.env.GEMINI_API_KEY = '';
 
 const serverModule = await import('../server');
+const serverConfigModule = await import('../server/config');
 const apiIndexModule = await import('../api/index');
-const { api } = await import('../src/services/api');
+const { api, isApiError } = await import('../src/services/api');
 
-const { app, createRateLimiter, resetRateLimitersForTests } = serverModule;
+const { createRateLimiter, resetRateLimitersForTests } = serverModule;
+const { isValidGeminiApiKey, parseAllowedOrigins, parsePort, sanitizeLogText } = serverConfigModule;
 const vercelHandler = apiIndexModule.default;
 
 async function startTestServer(handler: http.RequestListener): Promise<{
@@ -288,6 +290,119 @@ describe('Server API, Security Headers, CORS, Rate Limiting & Client API', () =>
       assert.equal(received.length, 2);
       assert.equal(received[0].audioBase64, 'AAAA');
       assert.equal(received[1].audioBase64, 'BBBB');
+    } finally {
+      globalThis.fetch = origFetch;
+      api.resetTtsCooldown();
+    }
+  });
+
+  it('validates server config helpers, redacts secrets in logs, and sets X-Request-Id & rate-limit headers', async () => {
+    assert.deepEqual(parsePort(undefined), { port: 3000, invalid: false });
+    assert.deepEqual(parsePort('8080'), { port: 8080, invalid: false });
+    assert.deepEqual(parsePort('abc'), { port: 3000, invalid: true });
+    assert.deepEqual(parsePort('99999'), { port: 3000, invalid: true });
+
+    const origins = parseAllowedOrigins('https://a.example.com/, http://localhost:5173, ftp://bad, not-a-url');
+    assert.equal(origins.origins.has('https://a.example.com'), true);
+    assert.equal(origins.origins.has('http://localhost:5173'), true);
+    assert.equal(origins.rejected.length, 2);
+
+    assert.equal(isValidGeminiApiKey(''), false);
+    assert.equal(isValidGeminiApiKey('YOUR_GEMINI_API_KEY'), false);
+    assert.equal(isValidGeminiApiKey('MY_GEMINI_API_KEY'), false);
+    assert.equal(isValidGeminiApiKey('valid-test-key'), true);
+
+    const redacted = sanitizeLogText('err key=AIzaSy1234567890abcdef123456 Bearer secret.jwt.token ?token=abc');
+    assert.equal(redacted.includes('AIzaSy'), false);
+    assert.equal(redacted.includes('secret.jwt.token'), false);
+    assert.equal(redacted.includes('token=abc'), false);
+
+    // Custom safe X-Request-Id is echoed; unsafe value is replaced
+    const echoed = await fetch(`${baseUrl}/api/status`, {
+      headers: { 'X-Request-Id': 'req_stage1-test.01' },
+    });
+    assert.equal(echoed.headers.get('x-request-id'), 'req_stage1-test.01');
+
+    const replaced = await fetch(`${baseUrl}/api/status`, {
+      headers: { 'X-Request-Id': 'bad id with spaces!!!' },
+    });
+    const replacedId = replaced.headers.get('x-request-id');
+    assert.ok(replacedId && replacedId !== 'bad id with spaces!!!');
+
+    // Rate limiter exposes standard X-RateLimit-* headers
+    process.env.GEMINI_API_KEY = 'dummy-nonempty-test-key-value';
+    const rlRes = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '' }),
+    });
+    assert.equal(rlRes.status, 400);
+    assert.equal(rlRes.headers.get('x-ratelimit-limit'), '30');
+    assert.equal(rlRes.headers.get('x-ratelimit-remaining'), '29');
+
+    // Non-object JSON body on POST routes returns clean 400 INVALID_INPUT
+    const arrBody = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(['not-an-object']),
+    });
+    assert.equal(arrBody.status, 400);
+    assert.equal(((await arrBody.json()) as { error?: string }).error, 'INVALID_INPUT');
+
+    // Route-scoped 1mb JSON limit rejects oversized /api/chat payload with 413
+    const hugeChat = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'x'.repeat(1_200_000) }),
+    });
+    assert.equal(hugeChat.status, 413);
+    assert.equal(((await hugeChat.json()) as { error?: string }).error, 'PAYLOAD_TOO_LARGE');
+
+    // api.getStatus gracefully falls back on malformed payload; streamTTS surfaces typed ApiError + cooldown
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/status')) {
+        return new Response(JSON.stringify('corrupted'), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const errStream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              '{"type":"error","error":"TTS_QUOTA_EXCEEDED","message":"Quota hit","retryAfterSeconds":90}\n'
+            )
+          );
+          controller.close();
+        },
+      });
+      return new Response(errStream, {
+        status: 200,
+        headers: { 'Content-Type': 'application/x-ndjson', 'X-Request-Id': 'req-stream-99' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const status = await api.getStatus();
+      assert.equal(status.isKeyConfigured, false);
+      assert.ok(status.supportedVoices.length > 0);
+
+      const gen = await api.streamTTS({ text: 'Hello', voice: 'Kore' });
+      await assert.rejects(
+        async () => {
+          for await (const _chunk of gen) {
+            // drain
+          }
+        },
+        (err: unknown) =>
+          isApiError(err) &&
+          err.code === 'TTS_QUOTA_EXCEEDED' &&
+          err.retryAfterSeconds === 90 &&
+          err.requestId === 'req-stream-99'
+      );
+      assert.equal(api.isTtsInCooldown(), true);
     } finally {
       globalThis.fetch = origFetch;
       api.resetTtsCooldown();

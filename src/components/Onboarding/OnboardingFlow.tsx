@@ -158,8 +158,25 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   return (
-    <div className="min-h-dvh w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-center px-4 py-6 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8 transition-colors duration-200">
-      <div className="w-full max-w-xl rounded-3xl atmiya-card shadow-xl dark:shadow-[0_24px_64px_rgba(2,6,23,0.65)] overflow-hidden">
+    <div className="relative min-h-dvh w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-center px-4 py-6 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8 transition-colors duration-200 overflow-x-hidden">
+      {/* Subtle ambient violet/cyan backdrop */}
+      <div
+        aria-hidden="true"
+        className="dark:hidden pointer-events-none fixed inset-0 z-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 65% 55% at 22% 16%, rgba(109, 40, 217, 0.08), transparent 60%), radial-gradient(ellipse 55% 50% at 80% 82%, rgba(8, 145, 178, 0.07), transparent 60%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="hidden dark:block pointer-events-none fixed inset-0 z-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 65% 55% at 22% 16%, rgba(124, 58, 237, 0.16), transparent 60%), radial-gradient(ellipse 55% 50% at 80% 82%, rgba(34, 211, 238, 0.08), transparent 60%)',
+        }}
+      />
+      <div className="relative z-10 w-full max-w-xl rounded-3xl atmiya-modal overflow-hidden">
         {/* Progress Header */}
         <div className="px-6 pt-5 pb-4 border-b border-[var(--border-hairline)] flex items-center justify-between gap-4 bg-[var(--bg-subtle)]">
           <span className="text-xs font-semibold text-[var(--accent-ink)] tabular-nums">
@@ -171,9 +188,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 key={idx}
                 className={`h-1.5 rounded-full transition-all ${
                   idx === step
-                    ? 'w-7 bg-[var(--accent-primary)]'
+                    ? 'w-7 bg-gradient-to-r from-[var(--accent-hover)] to-[var(--accent-cyan)]'
                     : idx < step
-                    ? 'w-4 bg-[var(--accent-primary)]/45'
+                    ? 'w-4 bg-[var(--accent-primary)]/55'
                     : 'w-4 bg-[var(--border-hairline)]'
                 }`}
               />
@@ -233,7 +250,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="w-full sm:w-auto h-11 px-7 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
+                  className="w-full sm:w-auto h-11 px-7 rounded-xl atmiya-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span>Get Started</span>
                   <ArrowRight className="w-4 h-4" />
@@ -389,7 +406,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   <button
                     type="button"
                     onClick={() => setStep(3)}
-                    className="h-10 px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-11 sm:h-10 px-5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <span>Continue</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -580,7 +597,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <button
                   type="button"
                   onClick={() => setStep(4)}
-                  className="h-10 px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-11 sm:h-10 px-5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>Continue</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -650,7 +667,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <button
                   type="button"
                   onClick={handleFinish}
-                  className="h-11 px-6 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer shadow-sm"
+                  className="h-11 px-6 rounded-xl atmiya-btn-primary text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
                   <span>Enter Ātmiya</span>

@@ -117,13 +117,13 @@ export const CompanionRoom: React.FC<CompanionRoomProps> = ({
         />
       )}
 
-      {/* Subtle Cool Navy Room Color Grade & Warm Lamp Highlight (dark mode) */}
+      {/* Subtle Midnight Violet & Cyan Room Color Grade (dark mode) */}
       <div
         aria-hidden="true"
         className="hidden dark:block absolute inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(circle at 76% 64%, rgba(251, 191, 36, 0.14), transparent 36%), radial-gradient(circle at 48% 42%, rgba(56, 189, 248, 0.14) 0%, rgba(99, 102, 241, 0.14) 36%, rgba(6, 12, 34, 0.52) 86%)',
+            'radial-gradient(circle at 78% 64%, rgba(34, 211, 238, 0.08), transparent 38%), radial-gradient(circle at 48% 42%, rgba(139, 92, 246, 0.14) 0%, rgba(76, 29, 149, 0.16) 38%, rgba(7, 8, 13, 0.62) 88%)',
         }}
       />
 
@@ -133,7 +133,7 @@ export const CompanionRoom: React.FC<CompanionRoomProps> = ({
         className="dark:hidden absolute inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(circle at 22% 28%, rgba(255, 249, 232, 0.2), transparent 48%), radial-gradient(circle at 50% 44%, transparent 45%, rgba(15, 23, 42, 0.18) 100%)',
+            'radial-gradient(circle at 22% 28%, rgba(255, 250, 240, 0.18), transparent 48%), radial-gradient(circle at 50% 44%, transparent 45%, rgba(22, 19, 36, 0.16) 100%)',
         }}
       />
 
@@ -144,13 +144,13 @@ export const CompanionRoom: React.FC<CompanionRoomProps> = ({
         style={{
           background:
             avatarState === 'listening'
-              ? 'radial-gradient(circle at 50% 46%, rgba(56, 189, 248, 0.22), transparent 58%)'
+              ? 'radial-gradient(circle at 50% 46%, rgba(34, 211, 238, 0.2), transparent 58%)'
               : avatarState === 'preparing_audio'
-              ? 'radial-gradient(circle at 50% 46%, rgba(56, 189, 248, 0.16), transparent 58%)'
+              ? 'radial-gradient(circle at 50% 46%, rgba(34, 211, 238, 0.14), transparent 58%)'
               : avatarState === 'speaking'
-              ? 'radial-gradient(circle at 50% 46%, rgba(99, 102, 241, 0.2), transparent 58%)'
+              ? 'radial-gradient(circle at 50% 46%, rgba(139, 92, 246, 0.22), transparent 58%)'
               : avatarState === 'thinking'
-              ? 'radial-gradient(circle at 50% 46%, rgba(251, 146, 60, 0.16), transparent 58%)'
+              ? 'radial-gradient(circle at 50% 46%, rgba(251, 191, 36, 0.14), transparent 58%)'
               : 'none',
         }}
       />
@@ -158,11 +158,11 @@ export const CompanionRoom: React.FC<CompanionRoomProps> = ({
       {/* Subtle Top & Bottom Legibility Vignettes (do not wash out room) */}
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-stone-900/12 dark:from-[#090d16]/60 to-transparent pointer-events-none"
+        className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-stone-900/12 dark:from-[#07080d]/70 to-transparent pointer-events-none"
       />
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-stone-900/18 dark:from-[#090d16]/80 via-transparent to-transparent pointer-events-none"
+        className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-stone-900/18 dark:from-[#07080d]/85 via-transparent to-transparent pointer-events-none"
       />
 
       {/* Room Foreground Content Layer */}

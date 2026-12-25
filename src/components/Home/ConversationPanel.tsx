@@ -167,9 +167,9 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
             role="tab"
             aria-selected={activePanelTab === 'overview'}
             onClick={() => onChangePanelTab('overview')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
               activePanelTab === 'overview'
-                ? 'bg-[var(--accent-primary)] text-white shadow-xs'
+                ? 'atmiya-btn-primary'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -180,9 +180,9 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
             role="tab"
             aria-selected={activePanelTab === 'chat'}
             onClick={() => onChangePanelTab('chat')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
               activePanelTab === 'chat'
-                ? 'bg-[var(--accent-primary)] text-white shadow-xs'
+                ? 'atmiya-btn-primary'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -243,10 +243,10 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
 
             {recentRealConversations.length === 0 ? (
               <div className="rounded-2xl atmiya-card-subtle border-dashed p-5 text-center space-y-3">
-                <MessageSquare className="w-6 h-6 mx-auto text-[var(--accent-primary)]" />
+                <MessageSquare className="w-6 h-6 mx-auto text-[var(--accent-hover)] dark:text-[var(--accent-ink)]" />
                 <div className="space-y-1">
                   <p className="text-sm font-semibold text-[var(--text-primary)]">
-                    Let&apos;s start with a conversation.
+                    {userName ? `Ready when you are, ${userName}` : "Let's start with a conversation."}
                   </p>
                   <p className="text-xs text-[var(--text-secondary)]">
                     Speak or type below to begin your first session with {companionName}.
@@ -255,7 +255,7 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangePanelTab('chat')}
-                  className="h-9 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                  className="h-9 px-4 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>Start Conversation</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -416,10 +416,10 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
               <button
                 type="button"
                 onClick={onTalk}
-                className="w-full min-h-[44px] p-3 rounded-xl atmiya-card-subtle hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] flex items-center justify-between gap-3 text-left transition cursor-pointer"
+                className="w-full min-h-[44px] p-3 rounded-xl atmiya-card-subtle hover:border-[var(--accent-cyan-border)] hover:bg-[var(--accent-cyan-soft)] flex items-center justify-between gap-3 text-left transition cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <Mic className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <Mic className="w-4 h-4 text-[var(--accent-cyan)] shrink-0" />
                   <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                     Talk to {companionName}
                   </span>
@@ -440,7 +440,7 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
                 className="w-full min-h-[44px] p-3 rounded-xl atmiya-card-subtle hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] flex items-center justify-between gap-3 text-left transition cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <History className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <History className="w-4 h-4 text-[var(--accent-hover)] dark:text-[var(--accent-ink)] shrink-0" />
                   <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                     {latestConversation
                       ? 'Continue recent conversation'
@@ -456,7 +456,7 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
                 className="w-full min-h-[44px] p-3 rounded-xl atmiya-card-subtle hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] flex items-center justify-between gap-3 text-left transition cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <Gamepad2 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <Gamepad2 className="w-4 h-4 text-[var(--accent-cyan)] shrink-0" />
                   <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                     Play mini-games
                   </span>
@@ -470,9 +470,9 @@ export const ConversationPanel: React.FC<ConversationPanelProps> = ({
                 className="w-full min-h-[44px] p-3 rounded-xl atmiya-card-subtle hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)] flex items-center justify-between gap-3 text-left transition cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <Settings className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <Settings className="w-4 h-4 text-[var(--accent-hover)] dark:text-[var(--accent-ink)] shrink-0" />
                   <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                    Profile &amp; Settings
+                    Profile &amp; Customization
                   </span>
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />

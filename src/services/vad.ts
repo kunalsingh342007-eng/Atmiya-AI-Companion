@@ -1,3 +1,14 @@
+import { getErrorMessage, getErrorName } from '../utils/errors';
+
+interface WindowWithWebkitAudio extends Window {
+  webkitAudioContext?: typeof AudioContext;
+}
+
+function getAudioContextConstructor(): typeof AudioContext | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
+}
+
 export interface VadConfig {
   /** Sensitivity from 0.1 (strict, noisy rooms) to 1.0 (sensitive, quiet rooms). Default 0.6. */
   sensitivity: number;
@@ -241,7 +252,7 @@ export class VoiceActivityDetector {
       typeof window !== 'undefined' &&
       typeof navigator !== 'undefined' &&
       Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') &&
-      Boolean(window.AudioContext || (window as any).webkitAudioContext)
+      Boolean(getAudioContextConstructor())
     );
   }
 
@@ -290,7 +301,12 @@ export class VoiceActivityDetector {
       this.stream = stream;
       this.ownsStream = !existingStream;
 
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = getAudioContextConstructor();
+      if (!AudioCtx) {
+        this.cleanupAudioGraph();
+        callbacks.onError?.('Web Audio is not supported in this browser.');
+        return false;
+      }
       const ctx: AudioContext = new AudioCtx();
       this.audioCtx = ctx;
 
@@ -342,15 +358,15 @@ export class VoiceActivityDetector {
       }, 33);
 
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.stop();
-      const name = String(err?.name || '');
+      const name = getErrorName(err);
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         callbacks.onError?.('Microphone permission denied. Please allow microphone access.');
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         callbacks.onError?.('No microphone was found on this device.');
       } else {
-        callbacks.onError?.(err?.message || 'Could not access microphone.');
+        callbacks.onError?.(getErrorMessage(err, 'Could not access microphone.'));
       }
       return false;
     }

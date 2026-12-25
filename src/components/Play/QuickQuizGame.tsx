@@ -208,7 +208,7 @@ export const QuickQuizGame: React.FC<QuickQuizGameProps> = ({
               <button
                 type="button"
                 onClick={startQuiz}
-                className="h-11 px-6 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold inline-flex items-center gap-2 shadow-sm cursor-pointer"
+                className="h-11 px-6 rounded-xl atmiya-btn-primary text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
               >
                 <Play className="w-4 h-4" />
                 <span>Start Quiz</span>
@@ -236,7 +236,7 @@ export const QuickQuizGame: React.FC<QuickQuizGameProps> = ({
                 <button
                   type="button"
                   onClick={startQuiz}
-                  className="h-11 px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+                  className="h-11 px-5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Play Again</span>

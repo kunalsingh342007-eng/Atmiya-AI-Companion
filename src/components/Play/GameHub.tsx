@@ -35,21 +35,21 @@ const GAMES: {
     title: 'Math Quiz',
     subtitle: 'Test your skills',
     accentTint:
-      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#1b1a42]/90 dark:via-[#121833]/92 dark:to-[#0f1628]/95',
+      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#17122e]/95 dark:via-[#111226]/92 dark:to-[#0d1019]/95',
   },
   {
     id: 'memory-match',
     title: 'Memory Game',
     subtitle: 'Remember & Win',
     accentTint:
-      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#122246]/90 dark:via-[#101a34]/92 dark:to-[#0d1527]/95',
+      'hover:border-[var(--accent-cyan-border)] dark:bg-gradient-to-r dark:from-[#0f1c2e]/95 dark:via-[#0f1424]/92 dark:to-[#0d1019]/95',
   },
   {
     id: 'pattern-match',
     title: 'Puzzle Game',
     subtitle: 'Solve the puzzle',
     accentTint:
-      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#1a1f3d]/90 dark:via-[#121933]/92 dark:to-[#0f1526]/95',
+      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#19152e]/95 dark:via-[#101322]/92 dark:to-[#0d1019]/95',
   },
 ];
 
@@ -203,7 +203,7 @@ export const GameHub: React.FC<GameHubProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveGame(game.id)}
-                    className={`group w-full p-4 sm:p-5 rounded-2xl atmiya-card ${game.accentTint} shadow-xs hover:shadow-md flex items-center gap-4 text-left transition duration-200 cursor-pointer`}
+                    className={`group w-full p-4 sm:p-5 rounded-2xl atmiya-card-interactive ${game.accentTint} flex items-center gap-4 text-left cursor-pointer`}
                   >
                     {renderGameBadge(game.id)}
 

@@ -32,18 +32,39 @@ const LANGUAGE_NAMES: Record<string, string> = {
   hinglish: 'Hinglish',
 };
 
+type DateBucket = 'Today' | 'Yesterday' | 'Previous 7 Days' | 'Earlier';
+
+const DATE_BUCKET_ORDER: DateBucket[] = [
+  'Today',
+  'Yesterday',
+  'Previous 7 Days',
+  'Earlier',
+];
+
+function getDateBucket(ts: number, now: Date): DateBucket {
+  if (!ts || Number.isNaN(ts)) return 'Earlier';
+  const date = new Date(ts);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const dayDiff = Math.round((startOfToday - startOfDate) / 86_400_000);
+  if (dayDiff <= 0) return 'Today';
+  if (dayDiff === 1) return 'Yesterday';
+  if (dayDiff <= 7) return 'Previous 7 Days';
+  return 'Earlier';
+}
+
 function formatDateTime(ts: number): string {
   if (!ts || Number.isNaN(ts)) return '';
   const date = new Date(ts);
   const now = new Date();
   const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   if (date.toDateString() === now.toDateString()) {
-    return `Today, ${timeStr}`;
+    return timeStr;
   }
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (date.toDateString() === yesterday.toDateString()) {
-    return `Yesterday, ${timeStr}`;
+    return timeStr;
   }
   return `${date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} · ${timeStr}`;
 }
@@ -82,6 +103,26 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
     [nonEmptySessions, normalizedQuery]
   );
 
+  const groupedSessions = useMemo(() => {
+    const now = new Date();
+    const map = new Map<DateBucket, ConversationSession[]>();
+    for (const session of filteredSessions) {
+      const bucket = getDateBucket(session.updatedAt || session.createdAt, now);
+      const list = map.get(bucket);
+      if (list) {
+        list.push(session);
+      } else {
+        map.set(bucket, [session]);
+      }
+    }
+    return DATE_BUCKET_ORDER.filter((label) => (map.get(label)?.length ?? 0) > 0).map(
+      (label) => ({
+        label,
+        sessions: map.get(label) ?? [],
+      })
+    );
+  }, [filteredSessions]);
+
   const handleSaveRename = (id: string) => {
     if (editTitle.trim()) {
       onRenameSession(id, editTitle.trim());
@@ -101,7 +142,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
           <button
             type="button"
             onClick={onNewSession}
-            className="h-10 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 shadow-xs"
+            className="min-h-[42px] px-4 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>New Conversation</span>
@@ -112,14 +153,14 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
         {nonEmptySessions.length > 0 && (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
+              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3.5" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search conversation titles or messages..."
                 aria-label="Search conversation history"
-                className="w-full h-10 pl-10 pr-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+                className="w-full h-11 pl-10 pr-9 rounded-xl atmiya-input text-xs sm:text-sm"
               />
               {searchQuery && (
                 <button
@@ -193,7 +234,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
               <button
                 type="button"
                 onClick={onNewSession}
-                className="h-10 px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition cursor-pointer"
+                className="min-h-[42px] px-5 rounded-xl atmiya-btn-primary text-xs sm:text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
               >
                 <span>Start a Conversation</span>
                 <ArrowRight className="w-4 h-4" />
@@ -214,20 +255,31 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
             </button>
           </div>
         ) : (
-          <BlurFade>
-            <div className="divide-y divide-[var(--border-subtle)] rounded-2xl atmiya-card overflow-hidden shadow-xs">
-              {filteredSessions.map((session) => {
-                const isCurrent = session.id === activeConvId;
-                const isEditing = editingId === session.id;
-                const isConfirmingDelete = confirmDeleteId === session.id;
-                const lastMessage = session.messages[session.messages.length - 1];
-                const previewText = lastMessage?.content?.trim() || '';
+          <BlurFade className="space-y-6">
+            {groupedSessions.map((group) => (
+              <section key={group.label} aria-label={group.label} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    {group.label}
+                  </h2>
+                  <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                    {group.sessions.length}
+                  </span>
+                </div>
 
-                return (
-                  <article
-                    key={session.id}
-                    className="p-4 sm:p-5 hover:bg-[var(--bg-hover)] transition space-y-2.5"
-                  >
+                <div className="divide-y divide-[var(--border-subtle)] rounded-2xl atmiya-card overflow-hidden">
+                  {group.sessions.map((session) => {
+                    const isCurrent = session.id === activeConvId;
+                    const isEditing = editingId === session.id;
+                    const isConfirmingDelete = confirmDeleteId === session.id;
+                    const lastMessage = session.messages[session.messages.length - 1];
+                    const previewText = lastMessage?.content?.trim() || '';
+
+                    return (
+                      <article
+                        key={session.id}
+                        className="p-4 sm:p-5 hover:bg-[var(--bg-hover)] transition space-y-2.5"
+                      >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
                         {isEditing ? (
@@ -298,7 +350,7 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => onResumeSession(session.id)}
-                          className="h-9 sm:h-8 px-3 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                          className="h-10 sm:h-9 px-3.5 rounded-lg atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <span>Resume</span>
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -359,9 +411,11 @@ export const HistoryScreen: React.FC<HistoryScreenProps> = ({
                       </div>
                     )}
                   </article>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </BlurFade>
         )}
 

@@ -92,13 +92,22 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
     }
   }, [messages.length]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   return (
     <>
       {isOpen && (
         <div
           onClick={onClose}
           aria-hidden="true"
-          className="fixed inset-0 z-40 bg-stone-950/45 dark:bg-black/60 backdrop-blur-xs"
+          className="fixed inset-0 z-40 bg-black/55 backdrop-blur-xs"
         />
       )}
 
@@ -129,7 +138,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close chat drawer"
-            className="h-10 w-10 text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-xl hover:bg-[var(--bg-hover)] flex items-center justify-center transition cursor-pointer shrink-0"
+            className="h-11 w-11 sm:h-10 sm:w-10 text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-xl hover:bg-[var(--bg-hover)] flex items-center justify-center transition cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

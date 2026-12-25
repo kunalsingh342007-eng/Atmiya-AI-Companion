@@ -33,10 +33,10 @@ export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({
 
   return (
     <div
-      className={`${SIZE_CLASSES[size]} rounded-full overflow-hidden shrink-0 flex items-center justify-center font-semibold select-none ring-1 ring-slate-200 dark:ring-white/20 ${
+      className={`${SIZE_CLASSES[size]} rounded-full overflow-hidden shrink-0 flex items-center justify-center font-semibold select-none ring-1 ring-[var(--border-hairline)] ${
         showImage
-          ? 'bg-slate-900'
-          : 'bg-gradient-to-br from-indigo-600 via-violet-600 to-blue-600 text-white'
+          ? 'bg-[var(--bg-elevated)]'
+          : 'bg-gradient-to-br from-violet-600 via-purple-600 to-cyan-600 text-white'
       } ${className}`}
     >
       {showImage ? (

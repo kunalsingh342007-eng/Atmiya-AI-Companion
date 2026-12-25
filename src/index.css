@@ -2,82 +2,111 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* Warm alabaster / daylight companion palette */
-  --bg-canvas: #f7f4ee;
+  /* Harmonized daylight alabaster-violet companion palette */
+  --bg-canvas: #f6f5f9;
   --bg-surface: #ffffff;
-  --bg-elevated: #efebe3;
-  --bg-subtle: #f3f0e8;
+  --bg-elevated: #eceaf2;
+  --bg-subtle: #f1eff6;
   --bg-input: #ffffff;
-  --bg-hover: rgba(24, 24, 27, 0.045);
+  --bg-hover: rgba(24, 20, 38, 0.045);
 
-  --border-hairline: rgba(28, 25, 23, 0.11);
-  --border-subtle: rgba(28, 25, 23, 0.07);
+  --border-hairline: rgba(28, 24, 46, 0.11);
+  --border-subtle: rgba(28, 24, 46, 0.07);
 
-  --text-primary: #18181b;
-  --text-secondary: #52525b;
-  --text-muted: #71717a;
+  --text-primary: #161324;
+  --text-secondary: #4c4861;
+  --text-muted: #68637d;
 
-  /* Unified primary accent (replaces competing blues/indigos) */
-  --accent-primary: #3749e6;
-  --accent-hover: #2a3ad0;
-  --accent-soft: rgba(55, 73, 230, 0.1);
-  --accent-border: rgba(55, 73, 230, 0.28);
-  --accent-ink: #2c3bc4;
+  /* Deep violet primary accent + restrained cyan secondary accent */
+  --accent-primary: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-soft: rgba(109, 40, 217, 0.09);
+  --accent-border: rgba(109, 40, 217, 0.25);
+  --accent-ink: #5b21b6;
+  --accent-cyan: #0891b2;
+  --accent-cyan-soft: rgba(8, 145, 178, 0.1);
+  --accent-cyan-border: rgba(8, 145, 178, 0.28);
+  --accent-cyan-ink: #0e7490;
   --accent-warm: #d97706;
 
-  /* GlassKit-inspired surface tokens */
-  --glass-bg: rgba(255, 255, 255, 0.86);
+  /* Radii & elevation tokens */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.375rem;
+
+  --shadow-sm: 0 1px 2px rgba(22, 19, 36, 0.05);
+  --shadow-md: 0 8px 24px -8px rgba(22, 19, 36, 0.1), 0 2px 6px -2px rgba(22, 19, 36, 0.05);
+  --shadow-lg: 0 18px 42px -12px rgba(22, 19, 36, 0.16), 0 4px 12px -4px rgba(22, 19, 36, 0.06);
+
+  /* Restrained glassmorphism surface tokens */
+  --glass-bg: rgba(255, 255, 255, 0.84);
   --glass-bg-hover: rgba(255, 255, 255, 0.96);
-  --glass-bg-strong: rgba(255, 255, 255, 0.95);
-  --glass-border: rgba(28, 25, 23, 0.11);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --glass-shadow: 0 8px 24px -6px rgba(24, 24, 27, 0.1), 0 2px 6px -1px rgba(24, 24, 27, 0.05);
+  --glass-bg-strong: rgba(255, 255, 255, 0.94);
+  --glass-border: rgba(28, 24, 46, 0.11);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --glass-shadow: 0 10px 26px -8px rgba(22, 19, 36, 0.1), 0 2px 6px -1px rgba(22, 19, 36, 0.04);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   color-scheme: light;
 }
 
 .dark {
-  /* Restrained evening charcoal-slate companion palette */
-  --bg-canvas: #090d16;
-  --bg-surface: #101624;
-  --bg-elevated: #161f33;
-  --bg-subtle: #0c111d;
-  --bg-input: #0d1422;
-  --bg-hover: rgba(255, 255, 255, 0.055);
+  /* Midnight charcoal & obsidian companion palette */
+  --bg-canvas: #07080d;
+  --bg-surface: #0d1019;
+  --bg-elevated: #141826;
+  --bg-subtle: #0a0d15;
+  --bg-input: #0b0e18;
+  --bg-hover: rgba(226, 232, 240, 0.055);
 
-  --border-hairline: rgba(226, 232, 240, 0.13);
-  --border-subtle: rgba(226, 232, 240, 0.08);
+  --border-hairline: rgba(196, 181, 253, 0.13);
+  --border-subtle: rgba(226, 232, 240, 0.075);
 
-  --text-primary: #f4f4f5;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-primary: #f4f3f8;
+  --text-secondary: #a8a6bc;
+  --text-muted: #7a7892;
 
-  --accent-primary: #6374ff;
-  --accent-hover: #7585ff;
-  --accent-soft: rgba(99, 116, 255, 0.16);
-  --accent-border: rgba(129, 140, 248, 0.34);
-  --accent-ink: #b4c0ff;
+  /* Deep violet / purple primary + subtle cyan secondary */
+  --accent-primary: #7c3aed;
+  --accent-hover: #8b5cf6;
+  --accent-soft: rgba(139, 92, 246, 0.15);
+  --accent-border: rgba(167, 139, 250, 0.34);
+  --accent-ink: #c4b5fd;
+  --accent-cyan: #22d3ee;
+  --accent-cyan-soft: rgba(34, 211, 238, 0.12);
+  --accent-cyan-border: rgba(34, 211, 238, 0.3);
+  --accent-cyan-ink: #67e8f9;
   --accent-warm: #fbbf24;
 
-  /* GlassKit-inspired dark surface tokens */
-  --glass-bg: rgba(14, 20, 34, 0.84);
-  --glass-bg-hover: rgba(21, 30, 49, 0.94);
-  --glass-bg-strong: rgba(16, 22, 36, 0.94);
-  --glass-border: rgba(226, 232, 240, 0.14);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --glass-shadow: 0 14px 32px -8px rgba(2, 6, 23, 0.62);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.38);
+  --shadow-md: 0 10px 28px -10px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(196, 181, 253, 0.04);
+  --shadow-lg: 0 22px 54px -14px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(196, 181, 253, 0.06);
+
+  /* Restrained midnight glassmorphism */
+  --glass-bg: rgba(13, 16, 25, 0.82);
+  --glass-bg-hover: rgba(20, 24, 38, 0.92);
+  --glass-bg-strong: rgba(13, 16, 25, 0.93);
+  --glass-border: rgba(196, 181, 253, 0.15);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --glass-shadow: 0 14px 34px -10px rgba(2, 4, 12, 0.68);
 
   color-scheme: dark;
 }
 
 @layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
   body {
     font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     transition: background-color 180ms ease, color 180ms ease;
   }
 
@@ -86,8 +115,13 @@
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: 2px solid var(--accent-primary);
+    outline: 2px solid var(--accent-hover);
     outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--accent-soft);
+    color: var(--text-primary);
   }
 }
 
@@ -95,7 +129,7 @@
   font-family: 'Rozha One', 'Plus Jakarta Sans', 'Noto Sans Devanagari', serif;
 }
 
-/* Single cohesive GlassKit-style floating chrome system */
+/* Restrained GlassKit floating chrome system */
 .atmiya-glass {
   background-color: var(--glass-bg);
   border: 1px solid var(--glass-border);
@@ -112,12 +146,17 @@
   -webkit-backdrop-filter: blur(12px);
   transition: background-color 160ms var(--ease-out-expo),
     border-color 160ms var(--ease-out-expo),
+    color 160ms var(--ease-out-expo),
     transform 160ms var(--ease-out-expo);
 }
 
 .atmiya-glass-interactive:hover:not(:disabled) {
   background-color: var(--glass-bg-hover);
   border-color: var(--accent-border);
+}
+
+.atmiya-glass-interactive:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .atmiya-glass-strong {
@@ -128,14 +167,100 @@
   -webkit-backdrop-filter: blur(14px);
 }
 
+/* Single-level surface elevation cards */
 .atmiya-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-sm);
+}
+
+.atmiya-card-interactive {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-sm);
+  transition: background-color 160ms var(--ease-out-expo),
+    border-color 160ms var(--ease-out-expo),
+    box-shadow 180ms var(--ease-out-expo),
+    transform 160ms var(--ease-out-expo);
+}
+
+.atmiya-card-interactive:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow-md);
 }
 
 .atmiya-card-subtle {
   background-color: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
+}
+
+.atmiya-modal {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--shadow-lg);
+}
+
+/* Reusable buttons & inputs */
+.atmiya-btn-primary {
+  background: linear-gradient(135deg, var(--accent-primary) 0%, #6d28d9 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: background 160ms var(--ease-out-expo),
+    filter 160ms var(--ease-out-expo),
+    transform 140ms var(--ease-out-expo),
+    box-shadow 160ms var(--ease-out-expo);
+}
+
+.dark .atmiya-btn-primary {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
+}
+
+.atmiya-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.07);
+  box-shadow: 0 8px 20px -8px rgba(124, 58, 237, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.atmiya-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.atmiya-btn-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.atmiya-btn-secondary {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  transition: background-color 150ms var(--ease-out-expo),
+    border-color 150ms var(--ease-out-expo),
+    color 150ms var(--ease-out-expo);
+}
+
+.atmiya-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--accent-border);
+}
+
+.atmiya-input {
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  transition: border-color 150ms var(--ease-out-expo),
+    background-color 150ms var(--ease-out-expo),
+    box-shadow 150ms var(--ease-out-expo);
+}
+
+.atmiya-input::placeholder {
+  color: var(--text-muted);
+}
+
+.atmiya-input:focus {
+  outline: none;
+  border-color: var(--accent-hover);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* Smooth dual-theme scrollbar */
@@ -149,12 +274,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.32);
+  background: rgba(104, 99, 125, 0.3);
   border-radius: 9999px;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.28);
+  background: rgba(168, 166, 188, 0.24);
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -206,6 +331,21 @@
 
 .atmiya-text-reveal {
   animation: atmiyaTextReveal 0.24s var(--ease-out-expo) both;
+}
+
+@keyframes atmiyaTypingBounce {
+  0%, 80%, 100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.atmiya-typing-dot {
+  animation: atmiyaTypingBounce 1.15s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

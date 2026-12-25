@@ -1,4 +1,4 @@
-import React, { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Component, ComponentRef, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, useGLTF } from '@react-three/drei';
@@ -837,7 +837,7 @@ const CameraRig: React.FC<{
   enableDamping: boolean;
 }> = React.memo(({ bounds, presetKey, resetTrigger, enableDamping }) => {
   const { camera, size, invalidate } = useThree();
-  const controlsRef = useRef<any>(null);
+  const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const isTransitioningRef = useRef(false);
   const hasMountedRef = useRef(false);
   const lastPresetRef = useRef<CameraPreset>(presetKey);

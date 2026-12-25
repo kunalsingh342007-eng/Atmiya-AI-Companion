@@ -85,7 +85,7 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
   }, [isMoreOpen]);
 
   const secondaryPill =
-    'h-10 px-3.5 sm:px-4 rounded-full atmiya-glass-interactive text-[var(--text-primary)] text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed';
+    'h-11 sm:h-10 px-3.5 sm:px-4 rounded-full atmiya-glass-interactive text-[var(--text-primary)] text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed';
 
   return (
     <div className="relative z-20 w-full max-w-3xl mx-auto px-3 sm:px-5 pb-1.5 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 pointer-events-auto shrink-0">
@@ -95,10 +95,10 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
         onClick={onTalk}
         disabled={isBusy}
         aria-pressed={isListening}
-        className={`h-10 sm:h-11 px-4.5 sm:px-6 rounded-full text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-55 disabled:cursor-not-allowed ${
+        className={`h-11 px-5 sm:px-6 rounded-full text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-55 disabled:cursor-not-allowed ${
           isListening
-            ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-lg ring-2 ring-sky-300/75'
-            : 'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white shadow-md'
+            ? 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg ring-2 ring-cyan-300/60'
+            : 'atmiya-btn-primary'
         }`}
       >
         <Mic className="w-4 h-4 shrink-0" />
@@ -129,7 +129,7 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
         onClick={onNavigatePlay}
         className={secondaryPill}
       >
-        <Gamepad2 className="w-4 h-4 text-[var(--accent-primary)]" />
+        <Gamepad2 className="w-4 h-4 text-[var(--accent-cyan)]" />
         <span>Play</span>
       </button>
 

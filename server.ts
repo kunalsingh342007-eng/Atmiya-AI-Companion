@@ -1,21 +1,39 @@
+import crypto from 'crypto';
 import express, { NextFunction, Request, Response } from 'express';
-import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { Content, GenerateContentResponse, GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  getServerConfig,
+  isServerlessRuntime,
+  isValidGeminiApiKey,
+  loadLocalEnvOnce,
+  logServerError,
+  logServerWarn,
+  SERVER_MODELS,
+  SERVER_SUPPORTED_LOCALES,
+  VALID_LANGUAGES,
+  VALID_PERSONALITIES,
+  VALID_TTS_VOICES,
+  type ServerLanguage,
+  type ServerPersonality,
+} from './server/config.js';
 
-const isServerlessRuntime = Boolean(
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NOW_REGION
-);
+export { logServerError, logServerWarn, isValidGeminiApiKey };
 
-if (!isServerlessRuntime) {
-  try {
-    dotenv.config();
-  } catch {
-    // Ignore missing/unreadable .env files
-  }
+loadLocalEnvOnce();
+const serverConfig = getServerConfig();
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+function getRequestId(res: Response): string | undefined {
+  return typeof res.locals?.requestId === 'string' ? res.locals.requestId : undefined;
+}
+
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 
 const VALID_EMOTIONS = [
   'neutral',
@@ -78,85 +96,51 @@ function clampIntensity(value: unknown, fallback = 0.7): number {
   return Math.max(0, Math.min(1, Number(value.toFixed(2))));
 }
 
-function sanitizeLogText(text: string): string {
-  return text
-    .replace(/AIza[0-9A-Za-z_-]{16,}/g, '[REDACTED_KEY]')
-    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
-    .replace(/([?&](?:key|api_key|token|auth)=)[^&\s]+/gi, '$1[REDACTED]')
-    .slice(0, 200);
-}
-
-export function logServerError(
-  route: string,
-  category: string,
-  err: unknown,
-  status?: number
-): void {
-  const anyErr = err as { name?: unknown; code?: unknown; message?: unknown } | null | undefined;
-  const errorName = typeof anyErr?.name === 'string' && anyErr.name ? anyErr.name : 'Error';
-  const errorCode =
-    typeof anyErr?.code === 'string' || typeof anyErr?.code === 'number'
-      ? String(anyErr.code)
-      : undefined;
-  const rawMessage =
-    typeof anyErr?.message === 'string' && anyErr.message
-      ? anyErr.message
-      : typeof err === 'string' && err
-      ? err
-      : 'Unexpected server error';
-
-  console.error(
-    JSON.stringify({
-      level: 'error',
-      route,
-      category,
-      ...(status ? { status } : {}),
-      errorName,
-      ...(errorCode ? { errorCode } : {}),
-      message: sanitizeLogText(rawMessage),
-    })
-  );
-}
-
-export function logServerWarn(route: string, category: string, message: string, status?: number): void {
-  console.warn(
-    JSON.stringify({
-      level: 'warn',
-      route,
-      category,
-      ...(status ? { status } : {}),
-      message: sanitizeLogText(message),
-    })
-  );
-}
-
 export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+const PORT = serverConfig.port;
 
-// Baseline security headers compatible with iframe hosting
-app.use((_req: Request, res: Response, next: NextFunction) => {
+if (serverConfig.portInvalid) {
+  logServerWarn('startup', 'INVALID_PORT', `Invalid PORT value; falling back to ${PORT}.`);
+}
+if (serverConfig.rejectedOrigins.length > 0) {
+  logServerWarn(
+    'startup',
+    'INVALID_CORS_ORIGIN',
+    `Ignored ${serverConfig.rejectedOrigins.length} malformed ALLOWED_ORIGIN entry(ies).`
+  );
+}
+
+// Assign correlation ID and baseline security headers compatible with iframe hosting
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const incomingId = req.headers['x-request-id'];
+  const requestId =
+    typeof incomingId === 'string' && REQUEST_ID_PATTERN.test(incomingId.trim())
+      ? incomingId.trim()
+      : crypto.randomUUID();
+  res.locals.requestId = requestId;
+  res.setHeader('X-Request-Id', requestId);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
 
 // Optional explicit CORS allowlist for split-origin deployments (no wildcard)
-const ALLOWED_ORIGINS = new Set(
-  (process.env.ALLOWED_ORIGIN || '')
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean)
-);
+const ALLOWED_ORIGINS = serverConfig.allowedOrigins;
 
 app.use((req: Request, res: Response, next: NextFunction) => {
-  const origin = req.headers.origin;
+  const rawOrigin = req.headers.origin;
+  const origin = typeof rawOrigin === 'string' ? rawOrigin.trim().replace(/\/+$/, '') : undefined;
   if (origin && ALLOWED_ORIGINS.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id');
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'X-Request-Id, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining'
+    );
     if (req.method === 'OPTIONS') {
       return res.status(204).end();
     }
@@ -217,11 +201,20 @@ export function createRateLimiter(options: {
     const bucket = store.get(clientIp) || { timestamps: [] };
     bucket.timestamps = bucket.timestamps.filter((t) => t > cutoff);
 
+    const requestId = getRequestId(res);
+    res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
+
     if (bucket.timestamps.length >= options.maxRequests) {
       const oldest = bucket.timestamps[0] ?? now;
       const retryAfterSec = Math.max(1, Math.ceil((oldest + options.windowMs - now) / 1000));
+      res.setHeader('X-RateLimit-Remaining', '0');
       res.setHeader('Retry-After', String(retryAfterSec));
-      logServerWarn(options.routeLabel, 'RATE_LIMITED', `Rate limit reached (${options.maxRequests}/${Math.round(options.windowMs / 1000)}s).`, 429);
+      logServerWarn(
+        options.routeLabel,
+        'RATE_LIMITED',
+        `Rate limit reached (${options.maxRequests}/${Math.round(options.windowMs / 1000)}s).`,
+        { status: 429, requestId }
+      );
       return res.status(429).json({
         error: 'RATE_LIMITED',
         message: 'Too many requests in a short window. Please wait a moment and try again.',
@@ -231,6 +224,7 @@ export function createRateLimiter(options: {
 
     bucket.timestamps.push(now);
     store.set(clientIp, bucket);
+    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, options.maxRequests - bucket.timestamps.length)));
     next();
   };
 }
@@ -239,16 +233,9 @@ const chatRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30, r
 const ttsRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30, routeLabel: '/api/tts' });
 const transcribeRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 15, routeLabel: '/api/transcribe' });
 
-// Middleware for parsing JSON with ample limit for audio blobs
-app.use(express.json({ limit: '25mb' }));
-
-function isValidGeminiApiKey(apiKey: string | undefined): apiKey is string {
-  if (!apiKey) return false;
-  const trimmed = apiKey.trim();
-  if (!trimmed) return false;
-  const placeholders = new Set(['MY_GEMINI_API_KEY', 'YOUR_GEMINI_API_KEY', 'REPLACE_ME']);
-  return !placeholders.has(trimmed);
-}
+// Route-scoped JSON parsers so text routes stay tight while audio transcription accepts base64 blobs
+const smallJsonParser = express.json({ limit: '1mb' });
+const audioJsonParser = express.json({ limit: '25mb' });
 
 // Helper to get GoogleGenAI client
 function getGenAIClient(): GoogleGenAI | null {
@@ -277,15 +264,25 @@ function parseGeminiError(err: unknown): {
   isAuth: boolean;
   isBadRequest: boolean;
 } {
-  const anyErr = err as any;
-  const rawMessage = typeof anyErr?.message === 'string' ? anyErr.message : String(err || 'Unknown error');
-  const errName = typeof anyErr?.name === 'string' ? anyErr.name : '';
+  const record = isPlainRecord(err) ? err : undefined;
+  const rawMessage =
+    err instanceof Error && err.message
+      ? err.message
+      : typeof record?.message === 'string'
+      ? record.message
+      : String(err || 'Unknown error');
+  const errName =
+    err instanceof Error && err.name
+      ? err.name
+      : typeof record?.name === 'string'
+      ? record.name
+      : '';
 
   let status =
-    typeof anyErr?.status === 'number'
-      ? anyErr.status
-      : typeof anyErr?.code === 'number'
-      ? anyErr.code
+    typeof record?.status === 'number'
+      ? record.status
+      : typeof record?.code === 'number'
+      ? record.code
       : 0;
 
   let extractedMessage = rawMessage;
@@ -469,24 +466,28 @@ function createUpstreamAbortControl(res: Response, timeoutMs: number) {
 
 // 1. Health and configuration status endpoint
 app.get('/api/status', (_req: Request, res: Response) => {
+  const requestId = getRequestId(res);
   try {
     const isKeyConfigured = isValidGeminiApiKey(process.env.GEMINI_API_KEY);
     if (!isKeyConfigured) {
-      logServerWarn('/api/status', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or placeholder.', 200);
+      logServerWarn('/api/status', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or placeholder.', {
+        status: 200,
+        requestId,
+      });
     }
 
     res.json({
       status: 'ok',
       isKeyConfigured,
-      model: 'gemini-4-hydrogen',
-      ttsModel: 'gemini-3.8-flash-lite-tts',
-      transcribeModel: 'gemini-3.5-transcribe',
+      model: SERVER_MODELS.chatPrimary,
+      ttsModel: SERVER_MODELS.tts,
+      transcribeModel: SERVER_MODELS.transcribe,
       serverTime: new Date().toISOString(),
-      supportedLanguages: ['hi-IN', 'en-IN', 'en-US', 'hinglish'],
-      supportedVoices: ['Kore', 'Puck', 'Fenrir', 'Zephyr', 'Charon'],
+      supportedLanguages: [...SERVER_SUPPORTED_LOCALES],
+      supportedVoices: [...VALID_TTS_VOICES],
     });
   } catch (err) {
-    logServerError('/api/status', 'STATUS_ERROR', err, 500);
+    logServerError('/api/status', 'STATUS_ERROR', err, { status: 500, requestId });
     if (!res.writableEnded && !res.headersSent) {
       res.status(500).json({
         error: 'STATUS_ERROR',
@@ -497,15 +498,23 @@ app.get('/api/status', (_req: Request, res: Response) => {
 });
 
 // 2. Chat Completion endpoint with personality & language support
-app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response) => {
+app.post('/api/chat', chatRateLimiter, smallJsonParser, async (req: Request, res: Response) => {
+  const requestId = getRequestId(res);
   try {
     const ai = getGenAIClient();
     if (!ai) {
-      logServerWarn('/api/chat', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or invalid.', 503);
+      logServerWarn('/api/chat', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or invalid.', {
+        status: 503,
+        requestId,
+      });
       return res.status(503).json({
         error: 'API_KEY_MISSING',
         message: 'Gemini API Key is not configured. Please add GEMINI_API_KEY to your environment secrets.',
       });
+    }
+
+    if (!isPlainRecord(req.body)) {
+      return res.status(400).json({ error: 'INVALID_INPUT', message: 'Request body must be a JSON object.' });
     }
 
     const {
@@ -514,7 +523,7 @@ app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response) => {
       personality = 'calm',
       language = 'auto',
       userName = '',
-    } = req.body ?? {};
+    } = req.body;
 
     if (typeof message !== 'string' || message.trim().length === 0) {
       return res.status(400).json({ error: 'INVALID_INPUT', message: 'Message text is required.' });
@@ -530,10 +539,15 @@ app.post('/api/chat', chatRateLimiter, async (req: Request, res: Response) => {
 
     const trimmedMessage = rawTrimmedMessage;
     const safeHistory = Array.isArray(history) ? history.slice(-30) : [];
-    const allowedLanguages = new Set(['auto', 'en', 'hi', 'hinglish']);
-    const safePersonality = typeof personality === 'string' ? personality : 'calm';
-    const safeLanguage =
-      typeof language === 'string' && allowedLanguages.has(language) ? language : 'auto';
+    const safePersonality: ServerPersonality =
+      typeof personality === 'string' &&
+      (VALID_PERSONALITIES as readonly string[]).includes(personality)
+        ? (personality as ServerPersonality)
+        : 'calm';
+    const safeLanguage: ServerLanguage =
+      typeof language === 'string' && (VALID_LANGUAGES as readonly string[]).includes(language)
+        ? (language as ServerLanguage)
+        : 'auto';
     const safeUserName = typeof userName === 'string' ? userName.trim().slice(0, 80) : '';
 
     // Build personality directives
@@ -587,13 +601,18 @@ ${languageInstruction}
 `;
 
     // Format contents for Gemini generateContent
-    const contents: any[] = [];
+    const contents: Content[] = [];
 
     // Add up to last 12 valid history turns for context
     const recentHistory = safeHistory.slice(-12);
     for (const item of recentHistory) {
-      if (!item || typeof item !== 'object') continue;
-      const rawText = typeof item.content === 'string' ? item.content : typeof item.text === 'string' ? item.text : '';
+      if (!isPlainRecord(item)) continue;
+      const rawText =
+        typeof item.content === 'string'
+          ? item.content
+          : typeof item.text === 'string'
+          ? item.text
+          : '';
       if (!rawText.trim()) continue;
       if (item.role === 'user' || item.role === 'model' || item.role === 'assistant') {
         contents.push({
@@ -634,15 +653,15 @@ ${languageInstruction}
       required: ['reply', 'emotion', 'intensity'],
     };
 
-    const extractResponseText = (resp: any): string => {
+    const extractResponseText = (resp: GenerateContentResponse): string => {
       if (typeof resp?.text === 'string' && resp.text.trim()) {
         return resp.text;
       }
       const parts = resp?.candidates?.[0]?.content?.parts;
       if (Array.isArray(parts)) {
         const joined = parts
-          .filter((p: any) => p && !p.thought && typeof p.text === 'string')
-          .map((p: any) => p.text)
+          .filter((p) => Boolean(p && !p.thought && typeof p.text === 'string'))
+          .map((p) => p.text ?? '')
           .join('');
         if (joined.trim()) return joined;
       }
@@ -718,10 +737,10 @@ ${languageInstruction}
       });
 
     const attempts: Array<{ model: string; useJsonSchema: boolean; delayMs: number; timeoutMs: number }> = [
-      { model: 'gemini-4-hydrogen', useJsonSchema: true, delayMs: 0, timeoutMs: 20000 },
-      { model: 'gemini-3.1-flash-lite', useJsonSchema: true, delayMs: 350, timeoutMs: 18000 },
-      { model: 'gemini-4-hydrogen', useJsonSchema: true, delayMs: 700, timeoutMs: 18000 },
-      { model: 'gemini-3.1-flash-lite', useJsonSchema: false, delayMs: 400, timeoutMs: 15000 },
+      { model: SERVER_MODELS.chatPrimary, useJsonSchema: true, delayMs: 0, timeoutMs: 20000 },
+      { model: SERVER_MODELS.chatFallback, useJsonSchema: true, delayMs: 350, timeoutMs: 18000 },
+      { model: SERVER_MODELS.chatPrimary, useJsonSchema: true, delayMs: 700, timeoutMs: 18000 },
+      { model: SERVER_MODELS.chatFallback, useJsonSchema: false, delayMs: 400, timeoutMs: 15000 },
     ];
 
     let parsedPayload: {
@@ -772,7 +791,8 @@ ${languageInstruction}
         logServerWarn(
           '/api/chat',
           'EMPTY_MODEL_ATTEMPT',
-          `Attempt ${i + 1} (${attempt.model}, schema=${attempt.useJsonSchema}) returned empty payload.`
+          `Attempt ${i + 1} (${attempt.model}, schema=${attempt.useJsonSchema}) returned empty payload.`,
+          { requestId }
         );
       } catch (err) {
         if (attemptControl.isClientClosed()) {
@@ -787,7 +807,7 @@ ${languageInstruction}
           '/api/chat',
           parsedErr.code,
           `Attempt ${i + 1} (${attempt.model}) failed: ${parsedErr.message}`,
-          parsedErr.httpStatus
+          { status: parsedErr.httpStatus, requestId }
         );
       } finally {
         attemptControl.cleanup();
@@ -817,13 +837,22 @@ ${languageInstruction}
       gesture,
       timestamp: new Date().toISOString(),
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (res.writableEnded || res.headersSent) return;
     const parsed = parseGeminiError(err);
+    const errName = err instanceof Error ? err.name : 'Error';
     if (parsed.isQuota || parsed.isTimeout) {
-      logServerWarn('/api/chat', parsed.code, parsed.message, parsed.httpStatus);
+      logServerWarn('/api/chat', parsed.code, parsed.message, {
+        status: parsed.httpStatus,
+        requestId,
+      });
     } else {
-      logServerError('/api/chat', parsed.code, { name: err?.name, code: parsed.code, message: parsed.message }, parsed.httpStatus);
+      logServerError(
+        '/api/chat',
+        parsed.code,
+        { name: errName, code: parsed.code, message: parsed.message },
+        { status: parsed.httpStatus, requestId }
+      );
     }
     if (parsed.retryAfterSeconds) {
       res.setHeader('Retry-After', String(parsed.retryAfterSeconds));
@@ -835,8 +864,6 @@ ${languageInstruction}
     });
   }
 });
-
-const VALID_TTS_VOICES = ['Kore', 'Puck', 'Fenrir', 'Zephyr', 'Charon'] as const;
 
 function prepareTtsRequest(body: unknown):
   | {
@@ -851,7 +878,10 @@ function prepareTtsRequest(body: unknown):
       error: string;
       message: string;
     } {
-  const { text, voice = 'Kore', style = 'Warm, natural, friendly companion' } = (body ?? {}) as Record<string, unknown>;
+  if (!isPlainRecord(body)) {
+    return { ok: false, status: 400, error: 'INVALID_INPUT', message: 'Request body must be a JSON object.' };
+  }
+  const { text, voice = 'Kore', style = 'Warm, natural, friendly companion' } = body;
 
   if (!text || typeof text !== 'string') {
     return { ok: false, status: 400, error: 'INVALID_INPUT', message: 'Text is required for TTS.' };
@@ -896,11 +926,15 @@ function prepareTtsRequest(body: unknown):
 }
 
 // 3. Text-to-Speech (TTS) endpoint using gemini-3.8-flash-lite-tts (unary WAV)
-app.post('/api/tts', ttsRateLimiter, async (req: Request, res: Response) => {
+app.post('/api/tts', ttsRateLimiter, smallJsonParser, async (req: Request, res: Response) => {
+  const requestId = getRequestId(res);
   try {
     const ai = getGenAIClient();
     if (!ai) {
-      logServerWarn('/api/tts', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or invalid.', 503);
+      logServerWarn('/api/tts', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or invalid.', {
+        status: 503,
+        requestId,
+      });
       return res.status(503).json({
         error: 'API_KEY_MISSING',
         message: 'Gemini API Key is not configured for TTS.',
@@ -917,7 +951,7 @@ app.post('/api/tts', ttsRateLimiter, async (req: Request, res: Response) => {
     let base64Audio: string | undefined;
     try {
       const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
+        model: SERVER_MODELS.tts,
         contents: [
           {
             role: 'user',
@@ -958,16 +992,17 @@ app.post('/api/tts', ttsRateLimiter, async (req: Request, res: Response) => {
       mimeType: 'audio/wav',
       voice: chosenVoice,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (res.writableEnded || res.headersSent) return;
     const parsed = parseGeminiError(err);
+    const errName = err instanceof Error ? err.name : 'Error';
 
     if (parsed.isQuota) {
       logServerWarn(
         '/api/tts',
         'TTS_QUOTA_EXCEEDED',
         `Quota exhausted${parsed.retryAfterSeconds ? `, retryAfter=${parsed.retryAfterSeconds}s` : ''}`,
-        429
+        { status: 429, requestId }
       );
       if (parsed.retryAfterSeconds) {
         res.setHeader('Retry-After', String(parsed.retryAfterSeconds));
@@ -981,9 +1016,14 @@ app.post('/api/tts', ttsRateLimiter, async (req: Request, res: Response) => {
 
     const category = parsed.code === 'GENERATION_ERROR' ? 'TTS_ERROR' : parsed.code;
     if (parsed.isTimeout) {
-      logServerWarn('/api/tts', category, parsed.message, parsed.httpStatus);
+      logServerWarn('/api/tts', category, parsed.message, { status: parsed.httpStatus, requestId });
     } else {
-      logServerError('/api/tts', category, { name: err?.name, code: category, message: parsed.message }, parsed.httpStatus);
+      logServerError(
+        '/api/tts',
+        category,
+        { name: errName, code: category, message: parsed.message },
+        { status: parsed.httpStatus, requestId }
+      );
     }
 
     res.status(parsed.httpStatus).json({
@@ -994,12 +1034,16 @@ app.post('/api/tts', ttsRateLimiter, async (req: Request, res: Response) => {
 });
 
 // 3b. Streaming Text-to-Speech (TTS) endpoint emitting NDJSON 24kHz L16 raw PCM chunks
-app.post('/api/tts/stream', ttsRateLimiter, async (req: Request, res: Response) => {
+app.post('/api/tts/stream', ttsRateLimiter, smallJsonParser, async (req: Request, res: Response) => {
+  const requestId = getRequestId(res);
   const ttsAbort = createUpstreamAbortControl(res, 22000);
   try {
     const ai = getGenAIClient();
     if (!ai) {
-      logServerWarn('/api/tts/stream', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or invalid.', 503);
+      logServerWarn('/api/tts/stream', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or invalid.', {
+        status: 503,
+        requestId,
+      });
       return res.status(503).json({
         error: 'API_KEY_MISSING',
         message: 'Gemini API Key is not configured for TTS.',
@@ -1013,7 +1057,7 @@ app.post('/api/tts/stream', ttsRateLimiter, async (req: Request, res: Response) 
     const { cleanedText, chosenVoice, safeStyle } = prep;
 
     const responseStream = await ai.models.generateContentStream({
-      model: 'gemini-3.8-flash-lite-tts',
+      model: SERVER_MODELS.tts,
       contents: [
         {
           role: 'user',
@@ -1047,8 +1091,8 @@ app.post('/api/tts/stream', ttsRateLimiter, async (req: Request, res: Response) 
       res.status(200);
       res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
-      if (typeof (res as any).flushHeaders === 'function') {
-        (res as any).flushHeaders();
+      if (typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
       }
     };
 
@@ -1084,9 +1128,10 @@ app.post('/api/tts/stream', ttsRateLimiter, async (req: Request, res: Response) 
 
     res.write(JSON.stringify({ type: 'done', voice: chosenVoice, chunkCount }) + '\n');
     res.end();
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (ttsAbort.isClientClosed() || res.writableEnded) return;
     const parsed = parseGeminiError(err);
+    const errName = err instanceof Error ? err.name : 'Error';
 
     if (res.headersSent) {
       const category = parsed.isQuota
@@ -1094,9 +1139,19 @@ app.post('/api/tts/stream', ttsRateLimiter, async (req: Request, res: Response) 
         : parsed.code === 'GENERATION_ERROR'
         ? 'TTS_ERROR'
         : parsed.code;
-      logServerWarn('/api/tts/stream', category, parsed.message, parsed.httpStatus);
+      logServerWarn('/api/tts/stream', category, parsed.message, {
+        status: parsed.httpStatus,
+        requestId,
+      });
       try {
-        res.write(JSON.stringify({ type: 'error', error: category, message: parsed.message }) + '\n');
+        res.write(
+          JSON.stringify({
+            type: 'error',
+            error: category,
+            message: parsed.message,
+            ...(parsed.retryAfterSeconds ? { retryAfterSeconds: parsed.retryAfterSeconds } : {}),
+          }) + '\n'
+        );
         res.end();
       } catch {
         // ignore write-after-end
@@ -1109,7 +1164,7 @@ app.post('/api/tts/stream', ttsRateLimiter, async (req: Request, res: Response) 
         '/api/tts/stream',
         'TTS_QUOTA_EXCEEDED',
         `Quota exhausted${parsed.retryAfterSeconds ? `, retryAfter=${parsed.retryAfterSeconds}s` : ''}`,
-        429
+        { status: 429, requestId }
       );
       if (parsed.retryAfterSeconds) {
         res.setHeader('Retry-After', String(parsed.retryAfterSeconds));
@@ -1123,9 +1178,17 @@ app.post('/api/tts/stream', ttsRateLimiter, async (req: Request, res: Response) 
 
     const category = parsed.code === 'GENERATION_ERROR' ? 'TTS_ERROR' : parsed.code;
     if (parsed.isTimeout) {
-      logServerWarn('/api/tts/stream', category, parsed.message, parsed.httpStatus);
+      logServerWarn('/api/tts/stream', category, parsed.message, {
+        status: parsed.httpStatus,
+        requestId,
+      });
     } else {
-      logServerError('/api/tts/stream', category, { name: err?.name, code: category, message: parsed.message }, parsed.httpStatus);
+      logServerError(
+        '/api/tts/stream',
+        category,
+        { name: errName, code: category, message: parsed.message },
+        { status: parsed.httpStatus, requestId }
+      );
     }
 
     res.status(parsed.httpStatus).json({
@@ -1138,23 +1201,31 @@ app.post('/api/tts/stream', ttsRateLimiter, async (req: Request, res: Response) 
 });
 
 // 4. Audio Transcription endpoint using gemini-3.5-transcribe
-app.post('/api/transcribe', transcribeRateLimiter, async (req: Request, res: Response) => {
+app.post('/api/transcribe', transcribeRateLimiter, audioJsonParser, async (req: Request, res: Response) => {
+  const requestId = getRequestId(res);
   try {
     const ai = getGenAIClient();
     if (!ai) {
-      logServerWarn('/api/transcribe', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or invalid.', 503);
+      logServerWarn('/api/transcribe', 'API_KEY_MISSING', 'GEMINI_API_KEY is missing or invalid.', {
+        status: 503,
+        requestId,
+      });
       return res.status(503).json({
         error: 'API_KEY_MISSING',
         message: 'Gemini API Key is not configured for transcription.',
       });
     }
 
-    const { audioBase64, mimeType = 'audio/webm' } = req.body ?? {};
+    if (!isPlainRecord(req.body)) {
+      return res.status(400).json({ error: 'INVALID_INPUT', message: 'Request body must be a JSON object.' });
+    }
+
+    const { audioBase64, mimeType = 'audio/webm' } = req.body;
     if (typeof audioBase64 !== 'string' || !audioBase64.trim()) {
       return res.status(400).json({ error: 'INVALID_INPUT', message: 'audioBase64 is required.' });
     }
 
-    if (audioBase64.length > 18 * 1024 * 1024) {
+    if (audioBase64.length > 24 * 1024 * 1024) {
       return res.status(413).json({
         error: 'PAYLOAD_TOO_LARGE',
         message: 'Audio recording is too large for a single transcription request.',
@@ -1163,8 +1234,15 @@ app.post('/api/transcribe', transcribeRateLimiter, async (req: Request, res: Res
 
     const normalizedBase64 = audioBase64
       .trim()
-      .replace(/^data:audio\/[a-z0-9.+-]+;base64,/i, '')
+      .replace(/^data:audio\/[a-z0-9.+-]+(?:;[^;,]+)*;base64,/i, '')
       .replace(/\s+/g, '');
+
+    if (normalizedBase64.length > 18 * 1024 * 1024) {
+      return res.status(413).json({
+        error: 'PAYLOAD_TOO_LARGE',
+        message: 'Audio recording is too large for a single transcription request.',
+      });
+    }
 
     if (!normalizedBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(normalizedBase64)) {
       return res.status(400).json({
@@ -1173,10 +1251,9 @@ app.post('/api/transcribe', transcribeRateLimiter, async (req: Request, res: Res
       });
     }
 
-    const safeMimeType =
-      typeof mimeType === 'string' && /^audio\/[a-z0-9.+-]+$/i.test(mimeType)
-        ? mimeType
-        : 'audio/webm';
+    const baseMimeType =
+      typeof mimeType === 'string' ? mimeType.split(';')[0]?.trim().toLowerCase() ?? '' : '';
+    const safeMimeType = /^audio\/[a-z0-9.+-]+$/.test(baseMimeType) ? baseMimeType : 'audio/webm';
 
     const audioPart = {
       inlineData: {
@@ -1189,7 +1266,7 @@ app.post('/api/transcribe', transcribeRateLimiter, async (req: Request, res: Res
     let transcription = '';
     try {
       const response = await ai.models.generateContent({
-        model: 'gemini-3.5-transcribe',
+        model: SERVER_MODELS.transcribe,
         contents: {
           parts: [
             audioPart,
@@ -1209,18 +1286,22 @@ app.post('/api/transcribe', transcribeRateLimiter, async (req: Request, res: Res
 
     if (res.writableEnded || res.headersSent) return;
     res.json({ text: transcription });
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (res.writableEnded || res.headersSent) return;
     const parsed = parseGeminiError(err);
+    const errName = err instanceof Error ? err.name : 'Error';
     const category = parsed.code === 'GENERATION_ERROR' ? 'TRANSCRIBE_ERROR' : parsed.code;
     if (parsed.isQuota || parsed.isTimeout) {
-      logServerWarn('/api/transcribe', category, parsed.message, parsed.httpStatus);
+      logServerWarn('/api/transcribe', category, parsed.message, {
+        status: parsed.httpStatus,
+        requestId,
+      });
     } else {
       logServerError(
         '/api/transcribe',
         category,
-        { name: err?.name, code: category, message: parsed.message },
-        parsed.httpStatus
+        { name: errName, code: category, message: parsed.message },
+        { status: parsed.httpStatus, requestId }
       );
     }
     if (parsed.retryAfterSeconds) {
@@ -1233,39 +1314,45 @@ app.post('/api/transcribe', transcribeRateLimiter, async (req: Request, res: Res
   }
 });
 
-
-
 // Return JSON 404 for unknown API routes before SPA fallback
 app.all('/api/*', (req: Request, res: Response) => {
   const route = req.originalUrl ? req.originalUrl.split('?')[0] : req.path || '/api';
-  logServerWarn(route, 'NOT_FOUND', `Unhandled API route ${req.method} ${route}`, 404);
+  logServerWarn(route, 'NOT_FOUND', `Unhandled API route ${req.method} ${route}`, {
+    status: 404,
+    requestId: getRequestId(res),
+  });
   res.status(404).json({ error: 'NOT_FOUND', message: 'API route not found.' });
 });
 
 // Global Express error handler: always return structured JSON HTTP errors and safe logs
-app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
+app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
   if (res.writableEnded || res.headersSent) {
     return;
   }
   const route = req.originalUrl ? req.originalUrl.split('?')[0] : req.path || '/api';
-  if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
-    logServerError(route, 'INVALID_JSON', err, 400);
+  const requestId = getRequestId(res);
+  const errRecord = isPlainRecord(err) ? err : undefined;
+  const errType = typeof errRecord?.type === 'string' ? errRecord.type : '';
+  const errStatus = typeof errRecord?.status === 'number' ? errRecord.status : undefined;
+
+  if (errType === 'entity.parse.failed' || err instanceof SyntaxError) {
+    logServerError(route, 'INVALID_JSON', err, { status: 400, requestId });
     return res.status(400).json({
       error: 'INVALID_JSON',
       message: 'Request body must be valid JSON.',
     });
   }
-  if (err?.type === 'entity.too.large' || err?.status === 413) {
-    logServerError(route, 'PAYLOAD_TOO_LARGE', err, 413);
+  if (errType === 'entity.too.large' || errStatus === 413) {
+    logServerError(route, 'PAYLOAD_TOO_LARGE', err, { status: 413, requestId });
     return res.status(413).json({
       error: 'PAYLOAD_TOO_LARGE',
       message: 'Request payload exceeds the maximum allowed size.',
     });
   }
   const status =
-    typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+    errStatus !== undefined && errStatus >= 400 && errStatus < 600 ? errStatus : 500;
   const category = status === 500 ? 'UNHANDLED_EXPRESS_ERROR' : 'REQUEST_ERROR';
-  logServerError(route, category, err, status);
+  logServerError(route, category, err, { status, requestId });
   return res.status(status).json({
     error: status === 500 ? 'INTERNAL_SERVER_ERROR' : 'REQUEST_ERROR',
     message: 'The server encountered an error while processing your request.',
@@ -1286,7 +1373,7 @@ function resolveRuntimeDir(): string {
 // Dev / Prod Vite server integration (local/standalone mode only; bypassed in serverless)
 async function startServer() {
   const runtimeDir = resolveRuntimeDir();
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction = serverConfig.isProduction;
   const staticRoot = isProduction
     ? path.resolve(runtimeDir, 'dist')
     : path.resolve(runtimeDir, 'public');

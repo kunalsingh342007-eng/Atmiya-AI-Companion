@@ -104,7 +104,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         </div>
       )}
 
-      <div className="relative rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] focus-within:border-[var(--accent-primary)] transition-colors">
+      <div className="relative rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] focus-within:border-[var(--accent-hover)] focus-within:shadow-[0_0_0_3px_var(--accent-soft)] transition-all">
         <textarea
           ref={textareaRef}
           value={inputText}
@@ -123,7 +123,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               aria-label="Response language"
               value={language}
               onChange={(e) => onChangeLanguage(e.target.value as CompanionLanguage)}
-              className="h-9 bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--text-primary)] rounded-lg px-2 py-1 focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer"
+              className="h-10 sm:h-9 bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--text-primary)] rounded-lg px-2 py-1 focus:outline-none focus:border-[var(--accent-hover)] cursor-pointer"
             >
               <option value="auto">Auto Language</option>
               <option value="hi">हिन्दी (Hindi)</option>
@@ -136,7 +136,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 type="button"
                 onClick={onInterrupt}
                 aria-label="Stop speaking"
-                className="h-9 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
+                className="h-10 sm:h-9 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
                 title="Stop speaking"
               >
                 <PauseCircle className="w-3.5 h-3.5" />
@@ -151,10 +151,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               onClick={toggleRecording}
               aria-pressed={isRecording}
               aria-label={isRecording ? 'Stop voice recording' : 'Record voice message'}
-              className={`h-10 w-10 rounded-xl flex items-center justify-center transition cursor-pointer ${
+              className={`h-11 w-11 sm:h-10 sm:w-10 rounded-xl flex items-center justify-center transition cursor-pointer ${
                 isRecording
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  ? 'bg-cyan-600 text-white ring-2 ring-cyan-400/50'
+                  : 'bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--accent-cyan-border)] hover:text-[var(--accent-cyan)]'
               }`}
               title={isRecording ? 'Stop recording' : 'Record voice'}
             >
@@ -165,7 +165,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               type="button"
               onClick={handleSend}
               disabled={!inputText.trim() || isThinking}
-              className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
+              className="h-11 sm:h-10 inline-flex items-center gap-1.5 px-4 rounded-xl atmiya-btn-primary text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
             >
               <span>Send</span>
               <Send className="w-3.5 h-3.5" />

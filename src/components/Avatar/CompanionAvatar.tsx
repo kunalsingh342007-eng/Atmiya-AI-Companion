@@ -134,13 +134,13 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const auraStyles = useMemo(() => {
     switch (state) {
       case 'listening':
-        return 'from-sky-400/35 via-indigo-400/25 to-blue-500/20';
+        return 'from-cyan-400/35 via-violet-500/25 to-purple-500/18';
       case 'thinking':
-        return 'from-amber-300/35 via-indigo-400/25 to-blue-500/20';
+        return 'from-amber-300/30 via-violet-400/25 to-purple-500/18';
       case 'preparing_audio':
-        return 'from-sky-400/35 via-blue-400/25 to-indigo-500/20';
+        return 'from-cyan-400/32 via-violet-400/25 to-purple-500/18';
       case 'speaking':
-        return 'from-blue-400/45 via-indigo-400/35 to-sky-400/25';
+        return 'from-violet-400/42 via-purple-400/32 to-cyan-400/22';
       case 'interrupted':
         return 'from-amber-400/30 via-rose-400/20 to-transparent';
       case 'error':
@@ -153,14 +153,14 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           case 'encouraging':
           case 'excited':
           case 'winking':
-            return 'from-amber-200/30 via-rose-300/25 to-indigo-400/20';
+            return 'from-amber-200/26 via-violet-300/24 to-cyan-300/18';
           case 'sad':
           case 'worried':
           case 'disappointed':
           case 'empathetic':
-            return 'from-indigo-400/30 via-slate-500/25 to-transparent';
+            return 'from-violet-400/28 via-slate-500/24 to-transparent';
           default:
-            return 'from-indigo-300/25 via-sky-300/20 to-transparent';
+            return 'from-violet-400/24 via-cyan-300/16 to-transparent';
         }
     }
   }, [state, emotion]);
@@ -292,8 +292,8 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               />
             </div>
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-800 via-slate-900 to-indigo-950 text-white">
-              <span className="font-serif text-6xl font-bold text-amber-200">आ</span>
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0f1120] via-[#17122e] to-[#0a1320] text-white">
+              <span className="font-display text-6xl font-bold text-violet-200">आ</span>
               <span className="mt-2 text-xs tracking-widest uppercase text-slate-300">
                 {config.personaName || 'Ātmiya'}
               </span>
