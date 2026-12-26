@@ -35,9 +35,12 @@ import {
   restoreRigBindPose,
   RigAnimationRuntime,
   RigCapabilities,
+  setAnimationSpeed,
+  setAutoBlinkEnabled,
   setHandPose,
   setHeadIdleEnabled,
   setIdleMovementIntensity,
+  setMotionIntensity,
   setSpeechHeadTilt,
   startArmGesture,
   tiltHeadLeft,
@@ -54,6 +57,14 @@ import {
   VerifiedFullBodySummary,
   VerifiedSkeletonMap,
 } from './expressionRig';
+import {
+  AvatarCharacterConfig,
+  CharacterMaterialTuning,
+  CharacterMotionSettings,
+  getDefaultCharacter,
+  getMotionSettingsForCharacter,
+  resolveCharacterOrFallback,
+} from './characterRegistry';
 import {
   createSpeechGestureRunner,
   resetSpeechGestureRunner,
@@ -217,11 +228,16 @@ const classifyVroidMaterial = (name: string): VroidMaterialKind => {
   return 'top-light';
 };
 
-const applyVroidMaterialTone = (mat: THREE.Material, kind: VroidMaterialKind, isDark: boolean) => {
+const applyVroidMaterialTone = (
+  mat: THREE.Material,
+  kind: VroidMaterialKind,
+  isDark: boolean,
+  tuning: CharacterMaterialTuning
+) => {
   if (mat instanceof THREE.MeshStandardMaterial) {
     switch (kind) {
       case 'face-skin':
-        mat.color.set(isDark ? '#a8968b' : '#c2b0a4');
+        mat.color.set(isDark ? tuning.skinDark : tuning.skinLight);
         mat.emissive.set(isDark ? '#ffece0' : '#fff1e6');
         mat.emissiveIntensity = isDark ? 0.36 : 0.44;
         mat.envMapIntensity = 0.1;
@@ -233,20 +249,20 @@ const applyVroidMaterialTone = (mat: THREE.Material, kind: VroidMaterialKind, is
         mat.envMapIntensity = 0.08;
         break;
       case 'hair':
-        mat.color.set(isDark ? '#c4b6ae' : '#dcd0c8');
-        mat.emissive.set('#2c1c1c');
+        mat.color.set(isDark ? tuning.hairDark : tuning.hairLight);
+        mat.emissive.set(tuning.hairEmissive);
         mat.emissiveIntensity = isDark ? 0.12 : 0.08;
         mat.envMapIntensity = 0.16;
         break;
       case 'dark-cloth':
-        mat.color.set(isDark ? '#d2c8c2' : '#e6ddd6');
+        mat.color.set(isDark ? tuning.darkClothDark : tuning.darkClothLight);
         mat.emissive.set('#1f1a1c');
         mat.emissiveIntensity = isDark ? 0.1 : 0.06;
         mat.envMapIntensity = 0.14;
         break;
       case 'top-light':
       default:
-        mat.color.set(isDark ? '#b8a99e' : '#d4c8bd');
+        mat.color.set(isDark ? tuning.topDark : tuning.topLight);
         mat.emissive.set('#2a211d');
         mat.emissiveIntensity = isDark ? 0.1 : 0.06;
         mat.envMapIntensity = 0.14;
@@ -272,8 +288,9 @@ const ToneMappingSync: React.FC<{ exposure: number }> = ({ exposure }) => {
   return null;
 };
 
-// Single-flight in-memory cache so the GLB is fetched once with automatic retry instead of
-// running a canceled Range preflight followed by a separate unguarded useGLTF download.
+// Single-flight bounded in-memory cache so each GLB is fetched once with automatic retry
+// and older unused character blobs are evicted safely without touching the active model.
+const MAX_CACHED_GLBS = 2;
 const glbBlobUrlCache = new Map<string, string>();
 const glbInFlightPromises = new Map<string, Promise<string>>();
 
@@ -284,11 +301,21 @@ const clearGlbBlobCache = (modelUrl: string): void => {
     glbBlobUrlCache.delete(modelUrl);
     if (existing.startsWith('blob:')) {
       try {
+        useGLTF.clear(existing);
         URL.revokeObjectURL(existing);
       } catch {
         // ignore revoke errors
       }
     }
+  }
+};
+
+const pruneGlbBlobCache = (activeUrl: string): void => {
+  if (glbBlobUrlCache.size <= MAX_CACHED_GLBS) return;
+  for (const key of Array.from(glbBlobUrlCache.keys())) {
+    if (glbBlobUrlCache.size <= MAX_CACHED_GLBS) break;
+    if (key === activeUrl) continue;
+    clearGlbBlobCache(key);
   }
 };
 
@@ -438,6 +465,8 @@ const DEFAULT_CAMERA_PRESETS: CameraPresetBoundsMap = {
 interface GlbModelSceneProps {
   modelUrl: string;
   loadUrl: string;
+  characterConfig: AvatarCharacterConfig;
+  motionSettings: CharacterMotionSettings;
   state: AvatarState;
   unifiedState?: UnifiedAnimationState;
   emotion: AvatarEmotion;
@@ -460,6 +489,8 @@ interface GlbModelSceneProps {
 const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
   modelUrl,
   loadUrl,
+  characterConfig,
+  motionSettings,
   state,
   unifiedState,
   emotion,
@@ -668,7 +699,8 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
 
     const presets: CameraPresetBoundsMap = {
       'close-up': {
-        targetY: (portraitTopY + closeBottomY) / 2,
+        targetY:
+          (portraitTopY + closeBottomY) / 2 + characterConfig.cameraFraming.closeUpTargetYOffset,
         cameraYOffset: 0.015,
         halfW: shoulderHalfW !== null ? Math.max(shoulderHalfW * 0.88, 0.26) : 0.26,
         halfH: Math.max((portraitTopY - closeBottomY) / 2, 0.36),
@@ -676,7 +708,8 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
         fov: 28,
       },
       'upper-body': {
-        targetY: (upperTopY + upperBottomY) / 2,
+        targetY:
+          (upperTopY + upperBottomY) / 2 + characterConfig.cameraFraming.upperBodyTargetYOffset,
         cameraYOffset: 0.02,
         halfW: shoulderHalfW !== null ? Math.max(shoulderHalfW * 1.9, 0.44) : 0.45,
         halfH: Math.max((upperTopY - upperBottomY) / 2, 0.38),
@@ -687,7 +720,7 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
         targetY: 0,
         cameraYOffset: 0.02,
         halfW: relaxedFullHalfW,
-        halfH: fullHalfH,
+        halfH: fullHalfH * (characterConfig.cameraFraming.fullBodyPadding / 1.06),
         halfD: (rawSize.z * normScale) / 2,
         fov: 35,
       },
@@ -727,8 +760,13 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     };
 
     return {
-      normScale,
-      offset: [offsetX, offsetY, offsetZ] as [number, number, number],
+      normScale: normScale * characterConfig.transform.scale,
+      offset: [
+        offsetX + characterConfig.transform.position[0],
+        offsetY + characterConfig.transform.position[1],
+        offsetZ + characterConfig.transform.position[2],
+      ] as [number, number, number],
+      rotation: characterConfig.transform.rotation,
       presets,
       rig,
       clipRoles,
@@ -736,15 +774,15 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
       report,
       tunedVroidMaterials,
     };
-  }, [gltf, modelUrl]);
+  }, [gltf, modelUrl, characterConfig]);
 
-  // Synchronize VRoid material brightness & warm shading whenever dark/light theme changes
+  // Synchronize VRoid material brightness & warm shading whenever theme or character changes
   useLayoutEffect(() => {
     for (const entry of modelMetrics.tunedVroidMaterials) {
-      applyVroidMaterialTone(entry.mat, entry.kind, isDarkTheme);
+      applyVroidMaterialTone(entry.mat, entry.kind, isDarkTheme, characterConfig.materialTuning);
     }
     invalidate();
-  }, [modelMetrics.tunedVroidMaterials, isDarkTheme, invalidate]);
+  }, [modelMetrics.tunedVroidMaterials, isDarkTheme, characterConfig.materialTuning, invalidate]);
 
   useLayoutEffect(() => {
     applyStaticRelaxedArmPose(modelMetrics.rig);
@@ -825,6 +863,12 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
       clipActionsRef.current = { idle: null, greeting: null, goodbye: null };
     };
   }, [gltf.scene, modelMetrics.clipRoles]);
+
+  useEffect(() => {
+    if (clipActionsRef.current.idle) {
+      clipActionsRef.current.idle.setEffectiveTimeScale(0.85 * motionSettings.animationSpeed);
+    }
+  }, [motionSettings.animationSpeed]);
 
   // Trigger GLB wave clip (if present) or Phase 2/3 procedural nod/wave seamlessly
   useEffect(() => {
@@ -934,7 +978,7 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     const elapsed = frameState.clock.elapsedTime;
 
     if (mixerRef.current && !prefersReducedMotion) {
-      mixerRef.current.update(delta);
+      mixerRef.current.update(delta * motionSettings.animationSpeed);
     }
 
     const lipSyncFrame = speechService.sampleLipSyncFrame();
@@ -1063,7 +1107,11 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
   }, [modelMetrics.rig, rigRuntimeRef]);
 
   return (
-    <group scale={modelMetrics.normScale} position={modelMetrics.offset}>
+    <group
+      scale={modelMetrics.normScale}
+      position={modelMetrics.offset}
+      rotation={modelMetrics.rotation}
+    >
       <primitive object={gltf.scene} />
     </group>
   );
@@ -1739,7 +1787,22 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
   onSetExpressionsOpen,
   className = '',
 }) => {
-  const modelUrl = config?.glbModelPath || '/models/atmiya-avatar.glb';
+  const requestedCharacter = useMemo(
+    () => resolveCharacterOrFallback(config?.selectedCharacterId, config?.glbModelPath),
+    [config?.selectedCharacterId, config?.glbModelPath]
+  );
+  const [fallbackToDefault, setFallbackToDefault] = useState(false);
+  const [fallbackNotice, setFallbackNotice] = useState<string>('');
+  const activeCharacter = useMemo(
+    () => (fallbackToDefault ? getDefaultCharacter() : requestedCharacter),
+    [fallbackToDefault, requestedCharacter]
+  );
+  const modelUrl = activeCharacter.modelPath;
+  const activeMotionSettings = useMemo(
+    () =>
+      getMotionSettingsForCharacter(activeCharacter.id, config?.characterPreferences),
+    [activeCharacter.id, config?.characterPreferences]
+  );
   const isImmersive = stageVariant === 'immersive';
   const hasExternalStageControls = Boolean(onChangeCameraPreset || onSetExpressionsOpen);
 
@@ -1755,13 +1818,14 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
   const [internalResetCameraTrigger, setInternalResetCameraTrigger] = useState(0);
   const [internalExpressionPanelOpen, setInternalExpressionPanelOpen] = useState(false);
   const [isStageControlsOpen, setIsStageControlsOpen] = useState(false);
-  const [idleMovementEnabled, setIdleMovementEnabled] = useState(true);
+  const [idleMovementEnabled, setIdleMovementEnabled] = useState(activeMotionSettings.idleEnabled);
   const [idleIntensity, setIdleIntensity] = useState<IdleMovementIntensity>('medium');
   const [activeHeadPose, setActiveHeadPose] = useState<HeadPoseTarget>('neutral');
   const [activeArmGesture, setActiveArmGesture] = useState<ArmGestureName>('none');
   const [activeHandPose, setActiveHandPose] = useState<HandPoseTarget>('relaxed');
   const [headActionNonce, setHeadActionNonce] = useState(0);
   const [contextLost, setContextLost] = useState(false);
+  const activeLoadTokenRef = useRef(0);
 
   const cameraPreset = controlledCameraPreset ?? internalCameraPreset;
   const resetCameraTrigger = controlledResetCameraNonce ?? internalResetCameraTrigger;
@@ -1931,8 +1995,26 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isStageControlsOpen, isExpressionPanelOpen]);
 
-  // Single-flight binary GLB fetch with automatic retry so transient proxy drops do not fail the 3D scene
+  // Clear fallback flag whenever user explicitly switches requested character
   useEffect(() => {
+    setFallbackToDefault(false);
+    setFallbackNotice('');
+  }, [requestedCharacter.id]);
+
+  // Synchronize per-character motion preferences live onto the rig runtime
+  useEffect(() => {
+    setIdleMovementEnabled(activeMotionSettings.idleEnabled);
+    setHeadIdleEnabled(rigRuntimeRef.current, activeMotionSettings.idleEnabled);
+    setAutoBlinkEnabled(rigRuntimeRef.current, activeMotionSettings.autoBlinkEnabled);
+    setMotionIntensity(rigRuntimeRef.current, activeMotionSettings.motionIntensity);
+    setAnimationSpeed(rigRuntimeRef.current, activeMotionSettings.animationSpeed);
+    setHeadActionNonce((n) => n + 1);
+  }, [activeMotionSettings]);
+
+  // Single-flight binary GLB fetch with stale-switch token protection, bounded cache eviction,
+  // automatic retry, and graceful fallback to Ātmiya Original if a secondary model cannot load.
+  useEffect(() => {
+    const token = (activeLoadTokenRef.current += 1);
     let cancelled = false;
     if (!webglProbe.supported) {
       setAssetStatus('error');
@@ -1943,6 +2025,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
 
     const cached = glbBlobUrlCache.get(modelUrl);
     if (cached) {
+      pruneGlbBlobCache(modelUrl);
       setResolvedLoadUrl(cached);
       setErrorReason('');
       setAssetStatus('ready');
@@ -1955,22 +2038,29 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
 
     fetchGlbBlobUrlWithRetry(modelUrl)
       .then((blobUrl) => {
-        if (cancelled) return;
+        if (cancelled || token !== activeLoadTokenRef.current) return;
+        pruneGlbBlobCache(modelUrl);
         setResolvedLoadUrl(blobUrl);
         setAssetStatus('ready');
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || token !== activeLoadTokenRef.current) return;
+        const msg = err?.message || `Unable to fetch ${modelUrl}`;
+        if (!fallbackToDefault && activeCharacter.id !== getDefaultCharacter().id) {
+          setFallbackToDefault(true);
+          setFallbackNotice(`${activeCharacter.name} could not load — showing Ātmiya Original.`);
+          return;
+        }
         const isMissing = Boolean((err as { isMissing?: boolean })?.isMissing);
         setAssetStatus(isMissing ? 'missing' : 'error');
         setResolvedLoadUrl(null);
-        setErrorReason(err?.message || `Unable to fetch ${modelUrl}`);
+        setErrorReason(msg);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [modelUrl, retryCounter, webglProbe.supported]);
+  }, [modelUrl, retryCounter, webglProbe.supported, fallbackToDefault, activeCharacter.id, activeCharacter.name]);
 
   const handleRetry = () => {
     const cached = glbBlobUrlCache.get(modelUrl);
@@ -2269,6 +2359,35 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                 <StageLoadingPlaceholder label="Preparing 3D Scene..." sublabel="Setting up lighting & rig" />
               }
             >
+              {fallbackNotice && (
+                <div
+                  role="status"
+                  className="absolute top-14 left-1/2 -translate-x-1/2 z-30 max-w-[min(28rem,calc(100%-2rem))] px-3.5 py-2 rounded-xl atmiya-glass-strong text-[11px] text-[var(--text-primary)] flex items-center gap-2 shadow-md"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 text-[var(--accent-warm)] shrink-0" />
+                  <span className="truncate">{fallbackNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFallbackToDefault(false);
+                      setFallbackNotice('');
+                      clearGlbBlobCache(requestedCharacter.modelPath);
+                      setRetryCounter((c) => c + 1);
+                    }}
+                    className="text-[var(--accent-ink)] hover:underline font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFallbackNotice('')}
+                    aria-label="Dismiss notice"
+                    className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               <Canvas
                 frameloop={pauseContinuousLoop ? 'demand' : 'always'}
                 dpr={isSoftwareGl ? 1 : [1, 2]}
@@ -2279,7 +2398,9 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                   antialias: !isSoftwareGl,
                   powerPreference: 'high-performance',
                   toneMapping: THREE.ACESFilmicToneMapping,
-                  toneMappingExposure: isDarkTheme ? 0.84 : 0.9,
+                  toneMappingExposure: isDarkTheme
+                    ? activeCharacter.materialTuning.exposureDark
+                    : activeCharacter.materialTuning.exposureLight,
                 }}
                 className="w-full h-full block"
               >
@@ -2287,7 +2408,13 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                   onContextLost={() => setContextLost(true)}
                   onContextRestored={() => setContextLost(false)}
                 />
-                <ToneMappingSync exposure={isDarkTheme ? 0.84 : 0.9} />
+                <ToneMappingSync
+                  exposure={
+                    isDarkTheme
+                      ? activeCharacter.materialTuning.exposureDark
+                      : activeCharacter.materialTuning.exposureLight
+                  }
+                />
                 <StudioEnvironment />
                 <hemisphereLight
                   args={[
@@ -2324,8 +2451,11 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                 />
 
                 <GlbModelScene
+                  key={activeCharacter.id}
                   modelUrl={modelUrl}
                   loadUrl={resolvedLoadUrl || modelUrl}
+                  characterConfig={activeCharacter}
+                  motionSettings={activeMotionSettings}
                   state={state}
                   unifiedState={unifiedState}
                   emotion={effectiveEmotion}

@@ -14,6 +14,8 @@ import { DEFAULT_AVATAR_CONFIG, DEFAULT_ROOM_CONFIG } from '../../services/stora
 import { CompanionAvatar } from '../Avatar/CompanionAvatar';
 import { CompanionRoom } from '../Room/CompanionRoom';
 import type { GlbInspectionReport } from '../Avatar/RealisticAvatar';
+import { CharacterSelector } from '../Avatar/CharacterSelector';
+import { resolveCharacterOrFallback } from '../Avatar/characterRegistry';
 import { PageHeading, SubpageBackdrop } from '../Layout/CompanionPagePrimitives';
 import {
   ArrowLeft,
@@ -33,6 +35,7 @@ import {
   Sparkles,
   Sun,
   Undo2,
+  Users,
 } from 'lucide-react';
 
 interface WardrobeScreenProps {
@@ -141,9 +144,9 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
   embedded = false,
   onBackToAppearance,
 }) => {
-  const [sectionTab, setSectionTab] = useState<'appearance' | 'camera-expressions' | 'room'>(
-    'appearance'
-  );
+  const [sectionTab, setSectionTab] = useState<
+    'characters' | 'appearance' | 'camera-expressions' | 'room'
+  >('characters');
   const [localAvatar, setLocalAvatar] = useState<AvatarAppearanceConfig>(config);
   const [localRoom, setLocalRoom] = useState<RoomConfig>(roomConfig);
 
@@ -269,6 +272,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
       {/* Section Tabs */}
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Customization groups">
         {[
+          { id: 'characters' as const, label: 'Characters', icon: Users },
           { id: 'appearance' as const, label: 'Appearance & Style', icon: Palette },
           { id: 'camera-expressions' as const, label: 'Camera & Expressions', icon: Camera },
           { id: 'room' as const, label: 'Room & Progress', icon: Sparkles },
@@ -295,7 +299,45 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
         })}
       </div>
 
+      {/* Full-width Characters Selection & Motion Panel */}
+      {sectionTab === 'characters' && (
+        <section className="rounded-2xl atmiya-card p-5 shadow-xs">
+          <CharacterSelector
+            selectedCharacterId={draftAvatar.selectedCharacterId}
+            glbModelPath={draftAvatar.glbModelPath}
+            characterPreferences={draftAvatar.characterPreferences}
+            glbInspection={glbInspection}
+            previewEmotion={previewEmotion}
+            onSelectCharacter={(characterId) => {
+              const target = resolveCharacterOrFallback(characterId);
+              const nextAvatar: AvatarAppearanceConfig = {
+                ...draftAvatar,
+                avatarType: '3d-glb',
+                selectedCharacterId: target.id,
+                glbModelPath: target.modelPath,
+                localGlbMigrated: true,
+              };
+              updateDraft(nextAvatar, draftRoom);
+              onApplyWardrobe(nextAvatar, draftRoom);
+            }}
+            onUpdateMotionSettings={(characterId, motionSettings) => {
+              const nextAvatar: AvatarAppearanceConfig = {
+                ...draftAvatar,
+                characterPreferences: {
+                  ...(draftAvatar.characterPreferences ?? {}),
+                  [characterId]: motionSettings,
+                },
+              };
+              updateDraft(nextAvatar, draftRoom);
+              onApplyWardrobe(nextAvatar, draftRoom);
+            }}
+            onSelectPreviewEmotion={onSelectPreviewEmotion}
+          />
+        </section>
+      )}
+
       {/* Main Grid */}
+      {sectionTab !== 'characters' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Column: Live Stage Preview & Asset Info */}
         <div className="lg:col-span-5 space-y-4">
@@ -746,6 +788,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Companion Progress */}
       {sectionTab === 'room' && (

@@ -1421,7 +1421,10 @@ export interface RigAnimationRuntime {
   talkPhase: number;
   // Phase 2 head & neck state
   idleEnabled: boolean;
+  autoBlinkEnabled: boolean;
   idleIntensity: IdleMovementIntensity;
+  motionIntensity: number;
+  animationSpeed: number;
   headPose: HeadPoseTarget;
   headPoseIntensity: number;
   nodActive: boolean;
@@ -1465,7 +1468,10 @@ export function createRigRuntime(): RigAnimationRuntime {
     gazeY: 0,
     talkPhase: 0,
     idleEnabled: true,
+    autoBlinkEnabled: true,
     idleIntensity: 'medium',
+    motionIntensity: 1.0,
+    animationSpeed: 1.0,
     headPose: 'neutral',
     headPoseIntensity: 1,
     nodActive: false,
@@ -1504,6 +1510,23 @@ export function setIdleMovementIntensity(
   intensity: IdleMovementIntensity
 ): void {
   runtime.idleIntensity = intensity;
+}
+
+export function setAutoBlinkEnabled(runtime: RigAnimationRuntime, enabled: boolean): void {
+  runtime.autoBlinkEnabled = enabled;
+  if (!enabled) {
+    runtime.blinkProgress = -1;
+  }
+}
+
+export function setMotionIntensity(runtime: RigAnimationRuntime, intensity: number): void {
+  if (!Number.isFinite(intensity)) return;
+  runtime.motionIntensity = Math.min(1.5, Math.max(0, intensity));
+}
+
+export function setAnimationSpeed(runtime: RigAnimationRuntime, speed: number): void {
+  if (!Number.isFinite(speed)) return;
+  runtime.animationSpeed = Math.min(1.6, Math.max(0.5, speed));
 }
 
 export function resetBodyPose(runtime: RigAnimationRuntime): void {
@@ -1825,7 +1848,7 @@ export function updateExpressionRig(params: {
 
   // 1. Natural periodic blinking (2.5 - 6.0s intervals with subtle duration variation)
   let blinkWeight = 0;
-  if (!prefersReducedMotion && rig.capabilities.hasBlinking) {
+  if (!prefersReducedMotion && runtime.autoBlinkEnabled && rig.capabilities.hasBlinking) {
     if (runtime.blinkProgress >= 0) {
       runtime.blinkProgress += delta / Math.max(0.1, runtime.blinkDuration);
       if (runtime.blinkProgress >= 1) {
@@ -1838,6 +1861,8 @@ export function updateExpressionRig(params: {
     } else if (elapsed >= runtime.nextBlinkAt) {
       runtime.blinkProgress = 0;
     }
+  } else {
+    runtime.blinkProgress = -1;
   }
 
   // 2. Subtle natural eye gaze via facial eye-look morphs (no head/body movement)
@@ -2283,18 +2308,18 @@ export function updateHeadNeckRig(params: {
   runtime.headIdleBlend = THREE.MathUtils.damp(runtime.headIdleBlend, targetIdleBlend, 4.5, delta);
 
   const idleIntensityScale =
-    runtime.idleIntensity === 'low'
+    (runtime.idleIntensity === 'low'
       ? 0.55
       : runtime.idleIntensity === 'high'
       ? 1.4
-      : 1.0;
+      : 1.0) * runtime.motionIntensity;
 
   // 4. Organic multi-frequency idle sway + subtle speech phrasing inflection
   let idlePitch = 0;
   let idleYaw = 0;
   let idleRoll = 0;
-  if (runtime.headIdleBlend > 0.001) {
-    const t = elapsed + runtime.idlePhaseOffset;
+  if (runtime.headIdleBlend > 0.001 && idleIntensityScale > 0.001) {
+    const t = elapsed * runtime.animationSpeed + runtime.idlePhaseOffset;
     idleYaw =
       (Math.sin(t * 0.43) * 0.6 + Math.sin(t * 0.97 + 1.3) * 0.4) *
       0.036 *
@@ -2499,13 +2524,13 @@ export function updateArmHandRig(params: {
   runtime.armIdleBlend = THREE.MathUtils.damp(runtime.armIdleBlend, targetArmIdleBlend, 4.0, delta);
 
   const armIntensityScale =
-    runtime.idleIntensity === 'low'
+    (runtime.idleIntensity === 'low'
       ? 0.55
       : runtime.idleIntensity === 'high'
       ? 1.35
-      : 1.0;
+      : 1.0) * runtime.motionIntensity;
   const armIdleWeight = runtime.armIdleBlend * armIntensityScale;
-  const t = elapsed + runtime.idlePhaseOffset;
+  const t = elapsed * runtime.animationSpeed + runtime.idlePhaseOffset;
   const armBreath =
     (Math.sin(t * 1.45 - 0.15) * 0.72 + Math.sin(t * 0.72 + 0.45) * 0.28) * armIdleWeight;
   const armSway =
@@ -2925,11 +2950,11 @@ export function updateFullBodyAndLowerRig(params: {
   runtime.bodyIdleBlend = THREE.MathUtils.damp(runtime.bodyIdleBlend, targetBodyBlend, 4.0, delta);
 
   const intensityScale =
-    runtime.idleIntensity === 'low'
+    (runtime.idleIntensity === 'low'
       ? 0.55
       : runtime.idleIntensity === 'high'
       ? 1.4
-      : 1.0;
+      : 1.0) * runtime.motionIntensity;
 
   const isSeated = postureMode === 'seated';
   const isLowerBodyVisible = presentationMode !== 'close-up';
@@ -2944,7 +2969,7 @@ export function updateFullBodyAndLowerRig(params: {
     : 1.0;
 
   // 2. Smooth multi-frequency time signals (sub-Hz natural breathing ~0.23Hz & slow sway ~0.12Hz)
-  const t = elapsed + runtime.idlePhaseOffset;
+  const t = elapsed * runtime.animationSpeed + runtime.idlePhaseOffset;
   const breath = (Math.sin(t * 1.45) * 0.72 + Math.sin(t * 0.72 + 0.6) * 0.28) * blend;
   const sway =
     (Math.sin(t * 0.76 + 0.4) * 0.7 + Math.sin(t * 0.43 + 1.9) * 0.3) *

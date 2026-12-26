@@ -20,6 +20,8 @@ import {
 import { DialoguePanel } from '../Dialogue/DialoguePanel';
 import { InteractionBar } from './InteractionBar';
 import { ConversationPanel } from './ConversationPanel';
+import { CharacterPickerModal } from '../Avatar/CharacterSelector';
+import type { AvatarCharacterId, CharacterMotionSettings } from '../Avatar/characterRegistry';
 import { PanelRightOpen, Sparkles, X } from 'lucide-react';
 
 interface HomeScreenProps {
@@ -82,6 +84,11 @@ interface HomeScreenProps {
   onDraftChange?: (text: string) => void;
   speakingMessageId?: string | null;
   onReplayMessage?: (msg: ChatMessage) => void;
+  onSelectCharacter?: (characterId: AvatarCharacterId) => void;
+  onUpdateCharacterMotionSettings?: (
+    characterId: AvatarCharacterId,
+    motionSettings: CharacterMotionSettings
+  ) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -139,11 +146,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onDraftChange,
   speakingMessageId,
   onReplayMessage,
+  onSelectCharacter,
+  onUpdateCharacterMotionSettings,
 }) => {
   const [isDesktopPanelOpen, setIsDesktopPanelOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     return window.innerWidth >= 1024;
   });
+  const [isCharactersModalOpen, setIsCharactersModalOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<'overview' | 'chat'>(() =>
     messages.length > 0 ? 'chat' : 'overview'
   );
@@ -267,6 +277,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onOpenChat={onToggleChatDrawer}
                 onNavigatePlay={onNavigatePlay}
                 onNavigateWardrobe={onNavigateWardrobe}
+                onOpenCharacters={
+                  onSelectCharacter && onUpdateCharacterMotionSettings
+                    ? () => setIsCharactersModalOpen(true)
+                    : undefined
+                }
                 onChangeCameraPreset={avatarControllerActions.onChangeCameraPreset}
                 onResetCamera={avatarControllerActions.onResetCamera}
                 onToggleExpressions={
@@ -344,6 +359,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onReplayMessage={onReplayMessage}
         prefersReducedMotion={prefersReducedMotion}
       />
+
+      {onSelectCharacter && onUpdateCharacterMotionSettings && (
+        <CharacterPickerModal
+          isOpen={isCharactersModalOpen}
+          onClose={() => setIsCharactersModalOpen(false)}
+          selectedCharacterId={settings.avatarConfig.selectedCharacterId}
+          glbModelPath={settings.avatarConfig.glbModelPath}
+          characterPreferences={settings.avatarConfig.characterPreferences}
+          glbInspection={avatarControllerState.glbInspection}
+          previewEmotion={previewEmotion}
+          onSelectCharacter={(id) => {
+            onSelectCharacter(id);
+          }}
+          onUpdateMotionSettings={onUpdateCharacterMotionSettings}
+          onSelectPreviewEmotion={avatarControllerActions.onSelectPreviewEmotion}
+          onPreviewGreeting={() => {
+            setIsCharactersModalOpen(false);
+            onQuickReaction(
+              'happy',
+              'Greeted companion',
+              'Namaste! Great to see you.',
+              'wave'
+            );
+          }}
+          onPreviewSpeaking={() => {
+            setIsCharactersModalOpen(false);
+            onQuickReaction(
+              'talking',
+              'Previewed speaking animation',
+              'Hi there! My mouth and expressions move smoothly when I speak.',
+              'nod'
+            );
+          }}
+          onOpenCustomize={() => {
+            setIsCharactersModalOpen(false);
+            onNavigateWardrobe();
+          }}
+        />
+      )}
     </div>
   );
 };

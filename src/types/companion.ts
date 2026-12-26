@@ -220,6 +220,13 @@ export const AVATAR_GENDER_VIBES = ['female', 'male', 'androgynous'] as const;
 export const AVATAR_CLOTHING_STYLES = ['modern-casual', 'traditional-kurta', 'tech-hoodie'] as const;
 export const AVATAR_TYPES = ['three-ws', '3d-glb', 'custom-image', 'vector'] as const;
 
+export interface CharacterMotionSettings {
+  idleEnabled: boolean;
+  autoBlinkEnabled: boolean;
+  motionIntensity: number;
+  animationSpeed: number;
+}
+
 export interface AvatarAppearanceConfig {
   genderVibe: (typeof AVATAR_GENDER_VIBES)[number];
   personaName: string;
@@ -230,6 +237,8 @@ export interface AvatarAppearanceConfig {
   accessory?: PortraitAccessoryId;
   defaultCameraPreset?: CameraFramingPreset;
   avatarType?: (typeof AVATAR_TYPES)[number];
+  selectedCharacterId?: string;
+  characterPreferences?: Record<string, CharacterMotionSettings>;
   customImagePath?: string;
   glbModelPath?: string;
   threeWsAvatarId?: string;

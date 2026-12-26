@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Smile,
   Sparkles,
+  Users,
 } from 'lucide-react';
 
 interface InteractionBarProps {
@@ -28,6 +29,7 @@ interface InteractionBarProps {
   onOpenChat: () => void;
   onNavigatePlay: () => void;
   onNavigateWardrobe: () => void;
+  onOpenCharacters?: () => void;
   onChangeCameraPreset?: (preset: CameraPreset) => void;
   onResetCamera?: () => void;
   onToggleExpressions?: () => void;
@@ -49,6 +51,7 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
   onOpenChat,
   onNavigatePlay,
   onNavigateWardrobe,
+  onOpenCharacters,
   onChangeCameraPreset,
   onResetCamera,
   onToggleExpressions,
@@ -290,6 +293,21 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
                     <MicOff className="w-3.5 h-3.5 text-rose-500 dark:text-rose-300 shrink-0" />
                   )}
                   <span>{isMicMuted ? 'Unmute Mic' : 'Mute Mic'}</span>
+                </button>
+              )}
+
+              {onOpenCharacters && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    onOpenCharacters();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5 text-[var(--accent-warm)] shrink-0" />
+                  <span>Characters</span>
                 </button>
               )}
 

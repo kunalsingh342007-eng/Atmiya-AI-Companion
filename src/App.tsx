@@ -44,6 +44,12 @@ import {
   normalizeEmotionIntensity,
 } from './components/Avatar/expressionRig';
 import type { GlbInspectionReport } from './components/Avatar/RealisticAvatar';
+import {
+  AvatarCharacterId,
+  CharacterMotionSettings,
+  resolveCharacterOrFallback,
+  sanitizeCharacterMotionSettings,
+} from './components/Avatar/characterRegistry';
 import { ConversationSidebar } from './components/Sidebar/ConversationSidebar';
 import { ChatDrawer } from './components/Chat/ChatDrawer';
 import { ToastBanner } from './components/Layout/ToastBanner';
@@ -1663,6 +1669,59 @@ export default function App() {
     showToast('Customization applied');
   };
 
+  const handleSelectCharacter = useCallback(
+    (characterId: AvatarCharacterId) => {
+      const target = resolveCharacterOrFallback(characterId);
+      setSettings((prev) => {
+        const nextAvatar: AvatarAppearanceConfig = {
+          ...prev.avatarConfig,
+          avatarType: '3d-glb',
+          selectedCharacterId: target.id,
+          glbModelPath: target.modelPath,
+          localGlbMigrated: true,
+        };
+        const updated: CompanionSettings = {
+          ...prev,
+          avatarConfig: nextAvatar,
+        };
+        storage.saveSettings(updated);
+        setWardrobeDraftAvatar(nextAvatar);
+        return updated;
+      });
+      setPreviewEmotion(null);
+      setResetCameraNonce((n) => n + 1);
+      showToast(`Switched to ${target.name}`);
+    },
+    []
+  );
+
+  const handleUpdateCharacterMotionSettings = useCallback(
+    (characterId: AvatarCharacterId, motionSettings: CharacterMotionSettings) => {
+      const character = resolveCharacterOrFallback(characterId);
+      const clean = sanitizeCharacterMotionSettings(
+        motionSettings,
+        character.defaultMotionSettings
+      );
+      setSettings((prev) => {
+        const nextAvatar: AvatarAppearanceConfig = {
+          ...prev.avatarConfig,
+          characterPreferences: {
+            ...(prev.avatarConfig.characterPreferences ?? {}),
+            [character.id]: clean,
+          },
+        };
+        const updated: CompanionSettings = {
+          ...prev,
+          avatarConfig: nextAvatar,
+        };
+        storage.saveSettings(updated);
+        setWardrobeDraftAvatar(nextAvatar);
+        return updated;
+      });
+    },
+    []
+  );
+
   const handleCompleteGame = (params: {
     gameId: GameId;
     gameTitle: string;
@@ -1897,6 +1956,8 @@ export default function App() {
           onDraftChange={updateCurrentComposerDraft}
           speakingMessageId={activeReplayMessageId}
           onReplayMessage={handleReplayMessage}
+          onSelectCharacter={handleSelectCharacter}
+          onUpdateCharacterMotionSettings={handleUpdateCharacterMotionSettings}
         />
       )}
 

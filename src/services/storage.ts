@@ -27,6 +27,11 @@ import {
 } from '../types/companion';
 import { getErrorName, isPlainObject } from '../utils/errors';
 import { isValidProfileImageUrl } from '../utils/profileImage';
+import {
+  DEFAULT_CHARACTER_ID,
+  resolveCharacterOrFallback,
+  sanitizeCharacterPreferences,
+} from '../components/Avatar/characterRegistry';
 
 function pickEnum<T extends string>(
   value: unknown,
@@ -98,6 +103,8 @@ export const DEFAULT_AVATAR_CONFIG: CompanionSettings['avatarConfig'] = {
   accessory: 'none',
   defaultCameraPreset: 'close-up',
   avatarType: '3d-glb',
+  selectedCharacterId: DEFAULT_CHARACTER_ID,
+  characterPreferences: {},
   customImagePath: '',
   glbModelPath: '/models/atmiya-avatar.glb',
   threeWsAvatarId: '7f2a722a-ce89-4f13-adba-443f9d962c47',
@@ -207,6 +214,19 @@ function sanitizeAvatarConfig(
       AVATAR_TYPES,
       DEFAULT_AVATAR_CONFIG.avatarType ?? '3d-glb'
     ),
+    selectedCharacterId: (() => {
+      const candidatePath = sanitizeSafeAssetUrl(
+        parsedAvatar.glbModelPath,
+        DEFAULT_AVATAR_CONFIG.glbModelPath || '/models/atmiya-avatar.glb'
+      );
+      return resolveCharacterOrFallback(
+        typeof parsedAvatar.selectedCharacterId === 'string'
+          ? parsedAvatar.selectedCharacterId
+          : undefined,
+        candidatePath
+      ).id;
+    })(),
+    characterPreferences: sanitizeCharacterPreferences(parsedAvatar.characterPreferences),
     customImagePath: sanitizeSafeAssetUrl(parsedAvatar.customImagePath, '', true),
     glbModelPath: sanitizeSafeAssetUrl(
       parsedAvatar.glbModelPath,
