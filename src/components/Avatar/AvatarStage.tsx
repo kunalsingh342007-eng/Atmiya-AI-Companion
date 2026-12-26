@@ -82,6 +82,8 @@ export const AvatarStage: React.FC<AvatarStageProps> = React.memo(({
             isExpressionsOpen={controller.isExpressionsOpen}
             onSetExpressionsOpen={actions.onSetExpressionsOpen}
             expressionsEnabled={settings.expressionsEnabled ?? true}
+            roomEnvironment={settings.roomConfig?.environment ?? 'sunlit-study'}
+            roomLightingMood={settings.roomConfig?.lightingMood}
           />
         </Suspense>
       ) : (

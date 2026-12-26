@@ -1,5 +1,6 @@
 import {
   Achievement,
+  ACTIVE_GAME_IDS,
   AVATAR_CLOTHING_STYLES,
   AVATAR_EMOTIONS,
   AVATAR_GENDER_VIBES,
@@ -14,9 +15,13 @@ import {
   CompanionSettings,
   ConversationSession,
   GameId,
+  GameOutcome,
+  GamePlayStats,
   GameProgress,
   InteractionHistoryEntry,
+  LEGACY_GAME_IDS,
   PORTRAIT_ACCESSORY_IDS,
+  RecentGameEntry,
   ROOM_ENVIRONMENT_IDS,
   ROOM_LIGHTING_MOODS,
   RoomEnvironmentId,
@@ -30,6 +35,7 @@ import { isValidProfileImageUrl } from '../utils/profileImage';
 import {
   DEFAULT_CHARACTER_ID,
   resolveCharacterOrFallback,
+  sanitizeAllCharacterOutfitTints,
   sanitizeCharacterPreferences,
 } from '../components/Avatar/characterRegistry';
 
@@ -96,15 +102,16 @@ const HOME_HINT_KEY = 'atmiya_home_hint_dismissed_v1';
 export const DEFAULT_AVATAR_CONFIG: CompanionSettings['avatarConfig'] = {
   genderVibe: 'female',
   personaName: 'Ātmiya',
-  accentColor: '#3b82f6', // navy-blue accent
+  accentColor: '#b86c86', // warm rose-plum accent
   clothingStyle: 'modern-casual',
-  outfitColor: '#1e3a5f',
-  outfitStyleLabel: 'Navy Classic',
+  outfitColor: '#8e4a62',
+  outfitStyleLabel: 'Rose Plum',
   accessory: 'none',
   defaultCameraPreset: 'close-up',
   avatarType: '3d-glb',
   selectedCharacterId: DEFAULT_CHARACTER_ID,
   characterPreferences: {},
+  characterOutfitTints: {},
   customImagePath: '',
   glbModelPath: '/models/atmiya-avatar.glb',
   threeWsAvatarId: '7f2a722a-ce89-4f13-adba-443f9d962c47',
@@ -136,17 +143,44 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   roomConfig: DEFAULT_ROOM_CONFIG,
 };
 
+const ALL_VALID_GAME_IDS: readonly GameId[] = [...ACTIVE_GAME_IDS, ...LEGACY_GAME_IDS];
+const VALID_GAME_OUTCOMES: readonly GameOutcome[] = ['win', 'loss', 'draw', 'completed'];
+
+export const DEFAULT_PLAY_STATS: GamePlayStats = {
+  wins: 0,
+  losses: 0,
+  draws: 0,
+  completedGameIds: [],
+  recentGames: [],
+};
+
 export const DEFAULT_PROGRESS: GameProgress = {
   xp: 0,
   gamesCompleted: 0,
   bestScores: {},
   achievements: [],
-  unlockedRoomIds: ['sunlit-study', 'evening-lounge'],
+  unlockedRoomIds: [
+    'sunlit-study',
+    'evening-lounge',
+    'library',
+    'garden',
+    'night-sky',
+    'neutral-studio',
+  ],
   interactionHistory: [],
+  playStats: DEFAULT_PLAY_STATS,
 };
 
 function computeUnlockedRooms(xp: number, existing: RoomEnvironmentId[]): RoomEnvironmentId[] {
-  const unlocked = new Set<RoomEnvironmentId>(['sunlit-study', 'evening-lounge', ...existing]);
+  const unlocked = new Set<RoomEnvironmentId>([
+    'sunlit-study',
+    'evening-lounge',
+    'library',
+    'garden',
+    'night-sky',
+    'neutral-studio',
+    ...existing,
+  ]);
   if (xp >= 25) unlocked.add('indigo-loft');
   if (xp >= 50) unlocked.add('cream-solarium');
   return Array.from(unlocked);
@@ -227,6 +261,7 @@ function sanitizeAvatarConfig(
       ).id;
     })(),
     characterPreferences: sanitizeCharacterPreferences(parsedAvatar.characterPreferences),
+    characterOutfitTints: sanitizeAllCharacterOutfitTints(parsedAvatar.characterOutfitTints),
     customImagePath: sanitizeSafeAssetUrl(parsedAvatar.customImagePath, '', true),
     glbModelPath: sanitizeSafeAssetUrl(
       parsedAvatar.glbModelPath,
@@ -341,8 +376,7 @@ function sanitizeProgressObject(raw: unknown): GameProgress {
 
   const bestScores: Partial<Record<GameId, number>> = {};
   if (isPlainObject(raw.bestScores)) {
-    const validGameIds: readonly GameId[] = ['memory-match', 'quick-quiz', 'pattern-match'];
-    for (const gameId of validGameIds) {
+    for (const gameId of ALL_VALID_GAME_IDS) {
       const score = raw.bestScores[gameId];
       if (typeof score === 'number' && Number.isFinite(score) && score >= 0) {
         bestScores[gameId] = score;
@@ -386,6 +420,75 @@ function sanitizeProgressObject(raw: unknown): GameProgress {
         .slice(0, 20)
     : [];
 
+  const rawStats = isPlainObject(raw.playStats) ? raw.playStats : {};
+  const completedGameIds = Array.isArray(rawStats.completedGameIds)
+    ? Array.from(
+        new Set(
+          rawStats.completedGameIds.filter(
+            (id): id is GameId =>
+              typeof id === 'string' && (ALL_VALID_GAME_IDS as readonly string[]).includes(id)
+          )
+        )
+      )
+    : [];
+  const recentGames: RecentGameEntry[] = Array.isArray(rawStats.recentGames)
+    ? rawStats.recentGames
+        .filter(
+          (entry): entry is Record<string, unknown> =>
+            isPlainObject(entry) &&
+            typeof entry.id === 'string' &&
+            typeof entry.gameId === 'string' &&
+            (ALL_VALID_GAME_IDS as readonly string[]).includes(entry.gameId) &&
+            typeof entry.gameTitle === 'string'
+        )
+        .map((entry) => ({
+          id: entry.id as string,
+          gameId: entry.gameId as GameId,
+          gameTitle: entry.gameTitle as string,
+          score:
+            typeof entry.score === 'number' && Number.isFinite(entry.score) && entry.score >= 0
+              ? Math.round(entry.score)
+              : 0,
+          xpEarned:
+            typeof entry.xpEarned === 'number' && Number.isFinite(entry.xpEarned) && entry.xpEarned >= 0
+              ? Math.round(entry.xpEarned)
+              : 0,
+          outcome: pickEnum(entry.outcome, VALID_GAME_OUTCOMES, 'completed'),
+          mode: typeof entry.mode === 'string' ? entry.mode.slice(0, 32) : 'Solo',
+          timestamp:
+            typeof entry.timestamp === 'number' && Number.isFinite(entry.timestamp)
+              ? entry.timestamp
+              : Date.now(),
+        }))
+        .slice(0, 16)
+    : [];
+
+  const playStats: GamePlayStats = {
+    wins:
+      typeof rawStats.wins === 'number' && Number.isFinite(rawStats.wins) && rawStats.wins >= 0
+        ? Math.floor(rawStats.wins)
+        : 0,
+    losses:
+      typeof rawStats.losses === 'number' && Number.isFinite(rawStats.losses) && rawStats.losses >= 0
+        ? Math.floor(rawStats.losses)
+        : 0,
+    draws:
+      typeof rawStats.draws === 'number' && Number.isFinite(rawStats.draws) && rawStats.draws >= 0
+        ? Math.floor(rawStats.draws)
+        : 0,
+    lastPlayedGameId:
+      typeof rawStats.lastPlayedGameId === 'string' &&
+      (ALL_VALID_GAME_IDS as readonly string[]).includes(rawStats.lastPlayedGameId)
+        ? (rawStats.lastPlayedGameId as GameId)
+        : undefined,
+    completedGameIds,
+    dailyChallengeDate:
+      typeof rawStats.dailyChallengeDate === 'string'
+        ? rawStats.dailyChallengeDate.slice(0, 16)
+        : undefined,
+    recentGames,
+  };
+
   return {
     xp,
     gamesCompleted,
@@ -393,6 +496,7 @@ function sanitizeProgressObject(raw: unknown): GameProgress {
     achievements,
     unlockedRoomIds: computeUnlockedRooms(xp, existingRooms),
     interactionHistory,
+    playStats,
   };
 }
 
@@ -586,9 +690,23 @@ export const storage = {
     gameTitle: string;
     score: number;
     xpReward: number;
+    outcome?: GameOutcome;
+    mode?: string;
+    isDailyFeatured?: boolean;
   }): { progress: GameProgress; newAchievements: Achievement[]; newlyUnlockedRooms: RoomEnvironmentId[] } {
     const current = this.getProgress();
-    const nextXp = current.xp + params.xpReward;
+    const safeScore = Number.isFinite(params.score) && params.score >= 0 ? Math.round(params.score) : 0;
+    const safeXp = Number.isFinite(params.xpReward) && params.xpReward >= 0 ? Math.round(params.xpReward) : 0;
+    const outcome: GameOutcome = params.outcome ?? 'completed';
+    const mode = params.mode?.trim() || 'Solo';
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const prevStats = current.playStats ?? DEFAULT_PLAY_STATS;
+    const grantsDailyBonus = Boolean(
+      params.isDailyFeatured && prevStats.dailyChallengeDate !== todayKey
+    );
+    const totalXpEarned = safeXp + (grantsDailyBonus ? 10 : 0);
+
+    const nextXp = current.xp + totalXpEarned;
     const prevBest = current.bestScores[params.gameId] ?? 0;
 
     let achievements = [...current.achievements];
@@ -598,38 +716,46 @@ export const storage = {
       'Playful Start',
       'Completed your first mini-game with Ātmiya.'
     );
-    if (params.gameId === 'memory-match') {
+
+    const gameAchievements: Partial<Record<GameId, [string, string, string]>> = {
+      'memory-match': ['memory-master', 'Memory Match Finisher', 'Matched all pairs in Memory Match.'],
+      'guess-character': ['character-detective', 'Sharp Observer', 'Completed a round of Guess the Character.'],
+      'rock-paper-scissors': ['rps-champion', 'Quick Reflexes', 'Finished a match of Rock Paper Scissors.'],
+      'word-quest': ['word-explorer', 'Word Explorer', 'Solved scrambles and riddles in Word Quest.'],
+      'tic-tac-toe': ['tactician', 'Grid Tactician', 'Completed a match of Tic-Tac-Toe.'],
+      'quiz-duel': ['quiz-whiz', 'Curious Mind', 'Completed a round of Quiz Duel.'],
+      'star-catcher': ['star-collector', 'Star Collector', 'Caught falling stars in Star Catcher.'],
+      'draw-guess': ['sketch-artist', 'Cozy Sketcher', 'Shared a drawing round in Draw & Guess.'],
+      'companion-quest': ['story-wanderer', 'Story Wanderer', 'Reached an ending in Companion Quest.'],
+      'quick-quiz': ['quiz-whiz', 'Curious Mind', 'Completed a round of Quick Quiz.'],
+      'pattern-match': ['pattern-pro', 'Pattern Seeker', 'Completed a Pattern Match session.'],
+    };
+
+    const matchedAch = gameAchievements[params.gameId];
+    if (matchedAch) {
+      achievements = addAchievementIfMissing(achievements, matchedAch[0], matchedAch[1], matchedAch[2]);
+    }
+
+    const completedSet = new Set<GameId>([...prevStats.completedGameIds, params.gameId]);
+    const activePlayedCount = ACTIVE_GAME_IDS.filter((id) => completedSet.has(id)).length;
+    if (activePlayedCount >= ACTIVE_GAME_IDS.length) {
       achievements = addAchievementIfMissing(
         achievements,
-        'memory-master',
-        'Memory Match Finisher',
-        'Matched all pairs in Memory Match.'
-      );
-    } else if (params.gameId === 'quick-quiz') {
-      achievements = addAchievementIfMissing(
-        achievements,
-        'quiz-whiz',
-        'Curious Mind',
-        'Completed a round of Quick Quiz.'
-      );
-    } else if (params.gameId === 'pattern-match') {
-      achievements = addAchievementIfMissing(
-        achievements,
-        'pattern-pro',
-        'Pattern Seeker',
-        'Completed a Pattern Match session.'
+        'all-rounder',
+        'Arcade All-Rounder',
+        'Played every single game in Play & Win.'
       );
     }
 
     const nextRooms = computeUnlockedRooms(nextXp, current.unlockedRoomIds);
     const newlyUnlockedRooms = nextRooms.filter((r) => !current.unlockedRoomIds.includes(r));
 
-    if (nextRooms.length >= 4) {
+    if (nextRooms.length >= ROOM_ENVIRONMENT_IDS.length) {
       achievements = addAchievementIfMissing(
         achievements,
         'theme-collector',
         'Room Stylist',
-        'Unlocked all four cozy room atmospheres.'
+        'Unlocked every cozy room atmosphere.'
       );
     }
 
@@ -637,24 +763,47 @@ export const storage = {
       (a) => !current.achievements.some((prev) => prev.id === a.id)
     );
 
+    const nextPlayStats: GamePlayStats = {
+      wins: prevStats.wins + (outcome === 'win' ? 1 : 0),
+      losses: prevStats.losses + (outcome === 'loss' ? 1 : 0),
+      draws: prevStats.draws + (outcome === 'draw' ? 1 : 0),
+      lastPlayedGameId: params.gameId,
+      completedGameIds: Array.from(completedSet),
+      dailyChallengeDate: grantsDailyBonus ? todayKey : prevStats.dailyChallengeDate,
+      recentGames: [
+        {
+          id: 'gm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          gameId: params.gameId,
+          gameTitle: params.gameTitle,
+          score: safeScore,
+          xpEarned: totalXpEarned,
+          outcome,
+          mode,
+          timestamp: Date.now(),
+        },
+        ...prevStats.recentGames,
+      ].slice(0, 16),
+    };
+
     const nextProgress: GameProgress = {
       xp: nextXp,
       gamesCompleted: current.gamesCompleted + 1,
       bestScores: {
         ...current.bestScores,
-        [params.gameId]: Math.max(prevBest, params.score),
+        [params.gameId]: Math.max(prevBest, safeScore),
       },
       achievements,
       unlockedRoomIds: nextRooms,
       interactionHistory: [
         {
           id: 'act_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-          label: `Completed ${params.gameTitle} (Score: ${params.score})`,
-          xpEarned: params.xpReward,
+          label: `Completed ${params.gameTitle} (Score: ${safeScore})`,
+          xpEarned: totalXpEarned,
           timestamp: Date.now(),
         },
         ...current.interactionHistory,
       ].slice(0, 20),
+      playStats: nextPlayStats,
     };
 
     this.saveProgress(nextProgress);

@@ -2,15 +2,22 @@ import React, { Component, ComponentRef, Suspense, useCallback, useEffect, useLa
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, useGLTF } from '@react-three/drei';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   AVATAR_EMOTIONS,
   AVATAR_EMOTION_LABELS,
   AvatarAppearanceConfig,
   AvatarEmotion,
   AvatarState,
+  RoomEnvironmentId,
+  RoomLightingMood,
   UnifiedAnimationState,
 } from '../../types/companion';
+import { CompanionEnvironment3D, EnvironmentLightingRig } from './CompanionEnvironment3D';
+import {
+  EnvironmentProfile,
+  resolveEnvironmentProfile,
+  WORLD_FLOOR_Y,
+} from './environmentRegistry';
 import { CompanionAvatar } from './CompanionAvatar';
 import { speechService } from '../../services/speech';
 import {
@@ -61,8 +68,10 @@ import {
   AvatarCharacterConfig,
   CharacterMaterialTuning,
   CharacterMotionSettings,
+  CharacterOutfitConfig,
   getDefaultCharacter,
   getMotionSettingsForCharacter,
+  getOutfitTintsForCharacter,
   resolveCharacterOrFallback,
 } from './characterRegistry';
 import {
@@ -139,6 +148,10 @@ interface RealisticAvatarProps {
   resetCameraNonce?: number;
   isExpressionsOpen?: boolean;
   onSetExpressionsOpen?: (open: boolean) => void;
+  roomEnvironment?: RoomEnvironmentId;
+  roomLightingMood?: RoomLightingMood;
+  /** When true, enables interactive OrbitControls (drag/zoom). Disabled on normal Home companion view so the avatar stays anchored in the room. */
+  interactiveCamera?: boolean;
   className?: string;
 }
 
@@ -228,64 +241,179 @@ const classifyVroidMaterial = (name: string): VroidMaterialKind => {
   return 'top-light';
 };
 
-const applyVroidMaterialTone = (
-  mat: THREE.Material,
+type MaterialSlot = 'top' | 'bottom' | 'shoes' | 'hair' | null;
+
+const classifyMaterialSlot = (name: string): MaterialSlot => {
+  if (/Tops|Shirt|Hoodie|Jacket|Sweater|Dress|Coat/i.test(name)) return 'top';
+  if (/Bottoms|Pants|Skirt|Shorts/i.test(name)) return 'bottom';
+  if (/Shoes|Boots|Footwear/i.test(name)) return 'shoes';
+  if (/Hair/i.test(name)) return 'hair';
+  return null;
+};
+
+interface MaterialToneTarget {
+  color: THREE.Color;
+  emissive?: THREE.Color;
+  emissiveIntensity?: number;
+  roughness?: number;
+  envMapIntensity?: number;
+}
+
+const _tintScratch = new THREE.Color();
+const _bounceScratch = new THREE.Color();
+const _targetColorScratch = new THREE.Color();
+
+const computeVroidMaterialTarget = (
   kind: VroidMaterialKind,
   isDark: boolean,
-  tuning: CharacterMaterialTuning
-) => {
+  tuning: CharacterMaterialTuning,
+  envProfile: EnvironmentProfile,
+  slot?: MaterialSlot,
+  outfitTints?: CharacterOutfitConfig
+): MaterialToneTarget => {
+  const mr = envProfile.materialResponse;
+  const targetColor = new THREE.Color();
+
+  let emissive: THREE.Color | undefined;
+  let emissiveIntensity: number | undefined;
+  let roughness: number | undefined;
+  let envMapIntensity: number | undefined;
+
+  switch (kind) {
+    case 'face-skin':
+      targetColor.set(isDark ? tuning.skinDark : tuning.skinLight);
+      _bounceScratch.set(mr.skinBounceTint);
+      targetColor.multiply(_bounceScratch);
+      emissive = new THREE.Color(mr.skinEmissiveColor);
+      emissiveIntensity = mr.skinEmissiveScale;
+      roughness = 0.94;
+      envMapIntensity = Math.min(0.14, mr.clothEnvIntensity * 0.72);
+      break;
+    case 'eye-white':
+      targetColor.set(isDark ? '#b2a8a2' : '#ccc2ba');
+      _bounceScratch.set(mr.skinBounceTint);
+      targetColor.multiply(_bounceScratch);
+      emissive = new THREE.Color(mr.skinEmissiveColor);
+      emissiveIntensity = mr.eyeWhiteEmissiveScale;
+      roughness = 0.88;
+      envMapIntensity = 0.08;
+      break;
+    case 'hair':
+      targetColor.set(isDark ? tuning.hairDark : tuning.hairLight);
+      emissive = new THREE.Color(tuning.hairEmissive);
+      emissiveIntensity = envProfile.category === 'night' ? 0.06 : isDark ? 0.1 : 0.07;
+      roughness = mr.hairRoughness;
+      envMapIntensity = mr.hairEnvIntensity;
+      break;
+    case 'dark-cloth':
+      targetColor.set(isDark ? tuning.darkClothDark : tuning.darkClothLight);
+      emissive = new THREE.Color('#1f1a1c');
+      emissiveIntensity = envProfile.category === 'night' ? 0.05 : isDark ? 0.08 : 0.05;
+      roughness = slot === 'shoes' ? mr.shoesRoughness : mr.clothRoughness;
+      envMapIntensity = slot === 'shoes' ? mr.shoesEnvIntensity : mr.clothEnvIntensity;
+      break;
+    case 'eye-highlight':
+      targetColor.set(mr.eyeHighlightTint);
+      break;
+    case 'eye-overlay':
+      targetColor.set(mr.eyeOverlayTint);
+      break;
+    case 'top-light':
+    default:
+      targetColor.set(isDark ? tuning.topDark : tuning.topLight);
+      emissive = new THREE.Color('#2a211d');
+      emissiveIntensity = envProfile.category === 'night' ? 0.04 : isDark ? 0.08 : 0.05;
+      roughness = mr.clothRoughness;
+      envMapIntensity = mr.clothEnvIntensity;
+      break;
+  }
+
+  // Apply non-destructive per-character outfit/hair tint on real GLB clothing slots
+  if (outfitTints && slot) {
+    const tintHex =
+      slot === 'top'
+        ? outfitTints.topTint
+        : slot === 'bottom'
+        ? outfitTints.bottomTint
+        : slot === 'shoes'
+        ? outfitTints.shoesTint
+        : slot === 'hair'
+        ? outfitTints.hairTint
+        : undefined;
+    if (tintHex) {
+      _tintScratch.set(tintHex);
+      targetColor.multiply(_tintScratch);
+    }
+  }
+
+  return {
+    color: targetColor,
+    emissive,
+    emissiveIntensity,
+    roughness,
+    envMapIntensity,
+  };
+};
+
+const applyMaterialTargetImmediate = (mat: THREE.Material, target: MaterialToneTarget) => {
   if (mat instanceof THREE.MeshStandardMaterial) {
-    switch (kind) {
-      case 'face-skin':
-        mat.color.set(isDark ? tuning.skinDark : tuning.skinLight);
-        mat.emissive.set(isDark ? '#ffece0' : '#fff1e6');
-        mat.emissiveIntensity = isDark ? 0.36 : 0.44;
-        mat.envMapIntensity = 0.1;
-        break;
-      case 'eye-white':
-        mat.color.set(isDark ? '#9e928b' : '#bcb0a8');
-        mat.emissive.set(isDark ? '#fff2ea' : '#fff6f0');
-        mat.emissiveIntensity = isDark ? 0.4 : 0.48;
-        mat.envMapIntensity = 0.08;
-        break;
-      case 'hair':
-        mat.color.set(isDark ? tuning.hairDark : tuning.hairLight);
-        mat.emissive.set(tuning.hairEmissive);
-        mat.emissiveIntensity = isDark ? 0.12 : 0.08;
-        mat.envMapIntensity = 0.16;
-        break;
-      case 'dark-cloth':
-        mat.color.set(isDark ? tuning.darkClothDark : tuning.darkClothLight);
-        mat.emissive.set('#1f1a1c');
-        mat.emissiveIntensity = isDark ? 0.1 : 0.06;
-        mat.envMapIntensity = 0.14;
-        break;
-      case 'top-light':
-      default:
-        mat.color.set(isDark ? tuning.topDark : tuning.topLight);
-        mat.emissive.set('#2a211d');
-        mat.emissiveIntensity = isDark ? 0.1 : 0.06;
-        mat.envMapIntensity = 0.14;
-        break;
-    }
-    mat.needsUpdate = false;
+    mat.color.copy(target.color);
+    if (target.emissive) mat.emissive.copy(target.emissive);
+    if (target.emissiveIntensity !== undefined) mat.emissiveIntensity = target.emissiveIntensity;
+    if (target.roughness !== undefined) mat.roughness = target.roughness;
+    if (target.envMapIntensity !== undefined) mat.envMapIntensity = target.envMapIntensity;
   } else if (mat instanceof THREE.MeshBasicMaterial) {
-    if (kind === 'eye-highlight') {
-      mat.color.set(isDark ? '#d8ccc5' : '#eee6e0');
-    } else if (kind === 'eye-overlay') {
-      mat.color.set(isDark ? '#bfb3ac' : '#ded5cf');
-    }
+    mat.color.copy(target.color);
   }
 };
 
-// Keep WebGL renderer exposure synchronized with the active theme
-const ToneMappingSync: React.FC<{ exposure: number }> = ({ exposure }) => {
-  const { gl, invalidate } = useThree();
-  useEffect(() => {
-    gl.toneMappingExposure = exposure;
-    invalidate();
-  }, [gl, exposure, invalidate]);
-  return null;
+const stepMaterialTargetDamped = (
+  mat: THREE.Material,
+  target: MaterialToneTarget,
+  alpha: number,
+  dt: number,
+  lambda: number
+): number => {
+  let maxErr = 0;
+  const colorErr = (curr: THREE.Color, dst: THREE.Color) =>
+    Math.abs(curr.r - dst.r) + Math.abs(curr.g - dst.g) + Math.abs(curr.b - dst.b);
+
+  if (mat instanceof THREE.MeshStandardMaterial) {
+    maxErr = Math.max(maxErr, colorErr(mat.color, target.color));
+    mat.color.lerp(target.color, alpha);
+    if (target.emissive) {
+      maxErr = Math.max(maxErr, colorErr(mat.emissive, target.emissive));
+      mat.emissive.lerp(target.emissive, alpha);
+    }
+    if (target.emissiveIntensity !== undefined) {
+      maxErr = Math.max(maxErr, Math.abs(mat.emissiveIntensity - target.emissiveIntensity));
+      mat.emissiveIntensity = THREE.MathUtils.damp(
+        mat.emissiveIntensity,
+        target.emissiveIntensity,
+        lambda,
+        dt
+      );
+    }
+    if (target.roughness !== undefined) {
+      maxErr = Math.max(maxErr, Math.abs(mat.roughness - target.roughness));
+      mat.roughness = THREE.MathUtils.damp(mat.roughness, target.roughness, lambda, dt);
+    }
+    if (target.envMapIntensity !== undefined) {
+      maxErr = Math.max(maxErr, Math.abs(mat.envMapIntensity - target.envMapIntensity));
+      mat.envMapIntensity = THREE.MathUtils.damp(
+        mat.envMapIntensity,
+        target.envMapIntensity,
+        lambda,
+        dt
+      );
+    }
+  } else if (mat instanceof THREE.MeshBasicMaterial) {
+    _targetColorScratch.copy(target.color);
+    maxErr = Math.max(maxErr, colorErr(mat.color, _targetColorScratch));
+    mat.color.lerp(_targetColorScratch, alpha);
+  }
+
+  return maxErr;
 };
 
 // Single-flight bounded in-memory cache so each GLB is fetched once with automatic retry
@@ -402,27 +530,7 @@ const fetchGlbBlobUrlWithRetry = async (modelUrl: string): Promise<string> => {
   }
 };
 
-// Zero-dependency procedural studio IBL environment map
-const StudioEnvironment: React.FC = () => {
-  const { gl, scene } = useThree();
-
-  useEffect(() => {
-    const pmremGenerator = new THREE.PMREMGenerator(gl);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    const previousEnv = scene.environment;
-    scene.environment = envTarget.texture;
-
-    return () => {
-      scene.environment = previousEnv;
-      envTarget.dispose();
-      roomEnv.dispose();
-      pmremGenerator.dispose();
-    };
-  }, [gl, scene]);
-
-  return null;
-};
+// Lighting & procedural PMREM IBL are coordinated centrally by EnvironmentLightingRig.
 
 export interface CameraFramingBounds {
   targetY: number;
@@ -481,6 +589,8 @@ interface GlbModelSceneProps {
   rigRuntimeRef: React.MutableRefObject<RigAnimationRuntime>;
   prefersReducedMotion: boolean;
   isDarkTheme: boolean;
+  environmentProfile: EnvironmentProfile;
+  outfitTints?: CharacterOutfitConfig;
   onInspected: (report: GlbInspectionReport) => void;
   onPresetsReady: (presets: CameraPresetBoundsMap) => void;
   onArmGestureStateChange?: (gesture: ArmGestureName) => void;
@@ -505,6 +615,8 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
   rigRuntimeRef,
   prefersReducedMotion,
   isDarkTheme,
+  environmentProfile,
+  outfitTints,
   onInspected,
   onPresetsReady,
   onArmGestureStateChange,
@@ -536,7 +648,11 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     const materialsSet = new Set<string>();
     const bonesSet = new Set<string>();
 
-    const tunedVroidMaterials: Array<{ mat: THREE.Material; kind: VroidMaterialKind }> = [];
+    const tunedVroidMaterials: Array<{
+      mat: THREE.Material;
+      kind: VroidMaterialKind;
+      slot: MaterialSlot;
+    }> = [];
 
     sceneRoot.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -573,7 +689,10 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
           // instead of glowing at full flat unlit brightness.
           const existingKind = mat.userData?.__atmiyaVroidKind as VroidMaterialKind | undefined;
           if (existingKind) {
-            tunedVroidMaterials.push({ mat, kind: existingKind });
+            const existingSlot =
+              (mat.userData?.__atmiyaMaterialSlot as MaterialSlot | undefined) ??
+              classifyMaterialSlot(mat.name || mesh.name || '');
+            tunedVroidMaterials.push({ mat, kind: existingKind, slot: existingSlot });
             return mat;
           }
 
@@ -586,6 +705,7 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
 
           if (isVroidUnlit) {
             const kind = classifyVroidMaterial(mat.name || mesh.name || '');
+            const slot = classifyMaterialSlot(mat.name || mesh.name || '');
             let nextMat: THREE.Material = mat;
 
             if (kind !== 'eye-overlay' && kind !== 'eye-highlight') {
@@ -603,12 +723,20 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
                 depthWrite: mat.depthWrite,
                 depthTest: mat.depthTest,
               });
-              std.userData = { ...mat.userData, __atmiyaVroidKind: kind };
+              std.userData = {
+                ...mat.userData,
+                __atmiyaVroidKind: kind,
+                __atmiyaMaterialSlot: slot,
+              };
               nextMat = std;
             } else {
-              mat.userData = { ...mat.userData, __atmiyaVroidKind: kind };
+              mat.userData = {
+                ...mat.userData,
+                __atmiyaVroidKind: kind,
+                __atmiyaMaterialSlot: slot,
+              };
             }
-            tunedVroidMaterials.push({ mat: nextMat, kind });
+            tunedVroidMaterials.push({ mat: nextMat, kind, slot });
             return nextMat;
           }
 
@@ -646,9 +774,10 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     const normScale = 2.0 / maxDim;
     const normHeight = rawSize.y * normScale;
 
-    // Center normalized model at origin (x=0, y=0, z=0) so complete character spans [-halfH, +halfH]
+    // Anchor normalized feet strictly on WORLD_FLOOR_Y (-1.0) while keeping X/Z centered on origin
+    // so every avatar stays grounded on the exact same floor plane across environment switches.
     const offsetX = -rawCenter.x * normScale;
-    const offsetY = -rawBox.min.y * normScale - normHeight / 2;
+    const offsetY = -rawBox.min.y * normScale + WORLD_FLOOR_Y;
     const offsetZ = -rawCenter.z * normScale;
 
     const toNormY = (bone: THREE.Object3D | null): number | null => {
@@ -691,6 +820,9 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     const upperTopY = Math.max(hairTopY, headTopBoneY ?? hairTopY) + 0.065;
     const upperBottomY = hipsY !== null ? hipsY - 0.06 : normHeight * 0.05;
 
+    const feetY = WORLD_FLOOR_Y;
+    const headTopY = feetY + normHeight;
+    const fullCenterY = (feetY + headTopY) / 2;
     const fullHalfH = normHeight / 2;
     const relaxedFullHalfW =
       shoulderHalfW !== null
@@ -717,10 +849,15 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
         fov: 32,
       },
       'full-body': {
-        targetY: 0,
-        cameraYOffset: 0.02,
+        // Shift target slightly below midpoint so shoes clear the floating bottom bar
+        // while preserving balanced headroom and showing the floor contact shadow naturally.
+        targetY: fullCenterY - normHeight * 0.03,
+        cameraYOffset: normHeight * 0.07,
         halfW: relaxedFullHalfW,
-        halfH: fullHalfH * (characterConfig.cameraFraming.fullBodyPadding / 1.06),
+        halfH:
+          fullHalfH *
+          Math.max(characterConfig.cameraFraming.fullBodyPadding / 1.06, 1.0) *
+          1.22,
         halfD: (rawSize.z * normScale) / 2,
         fov: 35,
       },
@@ -776,13 +913,44 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     };
   }, [gltf, modelUrl, characterConfig]);
 
-  // Synchronize VRoid material brightness & warm shading whenever theme or character changes
+  // Compute reversible environment-aware material targets and smoothly transition on environment changes
+  const materialTargets = useMemo(
+    () =>
+      modelMetrics.tunedVroidMaterials.map((entry) => ({
+        mat: entry.mat,
+        target: computeVroidMaterialTarget(
+          entry.kind,
+          isDarkTheme,
+          characterConfig.materialTuning,
+          environmentProfile,
+          entry.slot,
+          outfitTints
+        ),
+      })),
+    [
+      modelMetrics.tunedVroidMaterials,
+      isDarkTheme,
+      characterConfig.materialTuning,
+      environmentProfile,
+      outfitTints,
+    ]
+  );
+  const materialSettledRef = useRef(false);
+  const hasAppliedMaterialsRef = useRef(false);
+
   useLayoutEffect(() => {
-    for (const entry of modelMetrics.tunedVroidMaterials) {
-      applyVroidMaterialTone(entry.mat, entry.kind, isDarkTheme, characterConfig.materialTuning);
+    if (!hasAppliedMaterialsRef.current || prefersReducedMotion) {
+      hasAppliedMaterialsRef.current = true;
+      materialSettledRef.current = true;
+      for (const item of materialTargets) {
+        applyMaterialTargetImmediate(item.mat, item.target);
+      }
+      invalidate();
+      return;
     }
+    materialSettledRef.current = false;
     invalidate();
-  }, [modelMetrics.tunedVroidMaterials, isDarkTheme, characterConfig.materialTuning, invalidate]);
+  }, [materialTargets, prefersReducedMotion, invalidate]);
 
   useLayoutEffect(() => {
     applyStaticRelaxedArmPose(modelMetrics.rig);
@@ -1079,11 +1247,28 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
       onArmGestureStateChange?.(armStatus.activeGesture);
     }
 
+    let materialTransitioning = false;
+    if (!materialSettledRef.current) {
+      const matLambda = 6.5;
+      const matAlpha = 1 - Math.exp(-matLambda * delta);
+      let maxMatErr = 0;
+      for (const item of materialTargets) {
+        const err = stepMaterialTargetDamped(item.mat, item.target, matAlpha, delta, matLambda);
+        if (err > maxMatErr) maxMatErr = err;
+      }
+      if (maxMatErr < 0.004) {
+        materialSettledRef.current = true;
+      } else {
+        materialTransitioning = true;
+      }
+    }
+
     if (
       exprStatus.isAnimating ||
       headStatus.isAnimating ||
       armStatus.isAnimating ||
-      bodyStatus.isAnimating
+      bodyStatus.isAnimating ||
+      materialTransitioning
     ) {
       frameState.invalidate();
     }
@@ -1106,13 +1291,25 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     };
   }, [modelMetrics.rig, rigRuntimeRef]);
 
+  // Pivot user scale around the feet on WORLD_FLOOR_Y so scaling never floats or sinks the avatar
+  const userScale = outfitTints?.scale ?? 1;
   return (
     <group
-      scale={modelMetrics.normScale}
-      position={modelMetrics.offset}
+      name="atmiya-avatar-root"
+      position={[0, WORLD_FLOOR_Y, 0]}
+      scale={userScale}
       rotation={modelMetrics.rotation}
     >
-      <primitive object={gltf.scene} />
+      <group
+        scale={modelMetrics.normScale}
+        position={[
+          modelMetrics.offset[0],
+          modelMetrics.offset[1] - WORLD_FLOOR_Y,
+          modelMetrics.offset[2],
+        ]}
+      >
+        <primitive object={gltf.scene} />
+      </group>
     </group>
   );
 });
@@ -1149,44 +1346,55 @@ const WebGLContextLifecycle: React.FC<{
 const CameraRig: React.FC<{
   bounds: CameraFramingBounds;
   presetKey: CameraPreset;
+  envComposition: EnvironmentProfile['camera'];
+  envKey: string;
   resetTrigger: number;
   enableDamping: boolean;
-}> = React.memo(({ bounds, presetKey, resetTrigger, enableDamping }) => {
+  interactiveCamera: boolean;
+  userScale?: number;
+}> = React.memo(({ bounds, presetKey, envComposition, envKey, resetTrigger, enableDamping, interactiveCamera, userScale = 1 }) => {
   const { camera, size, invalidate } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const isTransitioningRef = useRef(false);
   const hasMountedRef = useRef(false);
   const lastPresetRef = useRef<CameraPreset>(presetKey);
+  const lastEnvKeyRef = useRef<string>(envKey);
   const lastResetRef = useRef<number>(resetTrigger);
 
   const framing = useMemo(() => {
     const aspect = size.width / Math.max(size.height, 1);
-    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(bounds.fov / 2));
+    const effectiveFov = Math.min(48, Math.max(22, bounds.fov + envComposition.fovOffset));
+    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(effectiveFov / 2));
     const tanHalfH = tanHalfV * Math.max(aspect, 0.25);
-    const padding = 1.06;
+    const scaleBoost = presetKey === 'full-body' ? Math.max(userScale, 1.0) : 1.0;
+    const padding = 1.06 * envComposition.distanceScale * scaleBoost;
 
     const distV = (bounds.halfH * padding) / Math.max(tanHalfV, 0.001);
     const distH = (bounds.halfW * padding) / Math.max(tanHalfH, 0.001);
     const cameraZ = Math.max(distV, distH) + bounds.halfD;
+    const targetY = bounds.targetY + envComposition.targetYOffset;
 
     return {
-      targetY: bounds.targetY,
-      cameraY: bounds.targetY + bounds.cameraYOffset,
+      targetY,
+      cameraY: targetY + bounds.cameraYOffset,
       cameraZ,
-      fov: bounds.fov,
+      fov: effectiveFov,
     };
-  }, [bounds, size.width, size.height]);
+  }, [bounds, envComposition, size.width, size.height, presetKey, userScale]);
 
   useEffect(() => {
     const persp = camera as THREE.PerspectiveCamera;
-    const isIntentionalPresetChange =
+    const isIntentionalChange =
       hasMountedRef.current &&
-      (lastPresetRef.current !== presetKey || lastResetRef.current !== resetTrigger);
+      (lastPresetRef.current !== presetKey ||
+        lastEnvKeyRef.current !== envKey ||
+        lastResetRef.current !== resetTrigger);
 
     lastPresetRef.current = presetKey;
+    lastEnvKeyRef.current = envKey;
     lastResetRef.current = resetTrigger;
 
-    if (!isIntentionalPresetChange || !enableDamping) {
+    if (!isIntentionalChange || !enableDamping) {
       hasMountedRef.current = true;
       isTransitioningRef.current = false;
       if (Math.abs(persp.fov - framing.fov) > 0.01) {
@@ -1212,6 +1420,7 @@ const CameraRig: React.FC<{
     framing.cameraZ,
     framing.fov,
     presetKey,
+    envKey,
     resetTrigger,
     enableDamping,
     invalidate,
@@ -1267,6 +1476,12 @@ const CameraRig: React.FC<{
       invalidate();
     }
   });
+
+  // Only mount OrbitControls when explicitly opted in (e.g., Studio inspection view).
+  // Normal Home companion view keeps the camera anchored so dragging/scrolling never moves the avatar.
+  if (!interactiveCamera) {
+    return null;
+  }
 
   return (
     <OrbitControls
@@ -1785,6 +2000,9 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
   resetCameraNonce: controlledResetCameraNonce,
   isExpressionsOpen: controlledExpressionsOpen,
   onSetExpressionsOpen,
+  roomEnvironment = 'sunlit-study',
+  roomLightingMood,
+  interactiveCamera = false,
   className = '',
 }) => {
   const requestedCharacter = useMemo(
@@ -1802,6 +2020,10 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
     () =>
       getMotionSettingsForCharacter(activeCharacter.id, config?.characterPreferences),
     [activeCharacter.id, config?.characterPreferences]
+  );
+  const activeOutfitTints = useMemo(
+    () => getOutfitTintsForCharacter(activeCharacter.id, config?.characterOutfitTints),
+    [activeCharacter.id, config?.characterOutfitTints]
   );
   const isImmersive = stageVariant === 'immersive';
   const hasExternalStageControls = Boolean(onChangeCameraPreset || onSetExpressionsOpen);
@@ -2388,99 +2610,92 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                   </button>
                 </div>
               )}
-              <Canvas
-                frameloop={pauseContinuousLoop ? 'demand' : 'always'}
-                dpr={isSoftwareGl ? 1 : [1, 2]}
-                shadows={!isSoftwareGl}
-                camera={{ fov: 28, near: 0.08, far: 40, position: [0, 0.722, 1.72] }}
-                gl={{
-                  alpha: isImmersive,
-                  antialias: !isSoftwareGl,
-                  powerPreference: 'high-performance',
-                  toneMapping: THREE.ACESFilmicToneMapping,
-                  toneMappingExposure: isDarkTheme
-                    ? activeCharacter.materialTuning.exposureDark
-                    : activeCharacter.materialTuning.exposureLight,
-                }}
-                className="w-full h-full block"
-              >
-                <WebGLContextLifecycle
-                  onContextLost={() => setContextLost(true)}
-                  onContextRestored={() => setContextLost(false)}
-                />
-                <ToneMappingSync
-                  exposure={
-                    isDarkTheme
-                      ? activeCharacter.materialTuning.exposureDark
-                      : activeCharacter.materialTuning.exposureLight
-                  }
-                />
-                <StudioEnvironment />
-                <hemisphereLight
-                  args={[
-                    isDarkTheme ? '#ebd9cd' : '#fbf3e8',
-                    isDarkTheme ? '#2d2326' : '#4f4138',
-                    isDarkTheme ? 0.48 : 0.62,
-                  ]}
-                />
-                <directionalLight
-                  position={[2.4, 2.4, 2.8]}
-                  intensity={isDarkTheme ? 0.95 : 1.12}
-                  color={isDarkTheme ? '#ffdcb8' : '#ffefd6'}
-                  castShadow={!isSoftwareGl}
-                  shadow-mapSize-width={1024}
-                  shadow-mapSize-height={1024}
-                  shadow-camera-near={0.5}
-                  shadow-camera-far={12}
-                  shadow-camera-left={-1.4}
-                  shadow-camera-right={1.4}
-                  shadow-camera-top={1.6}
-                  shadow-camera-bottom={-1.6}
-                  shadow-bias={-0.0004}
-                  shadow-normalBias={0.02}
-                />
-                <directionalLight
-                  position={[-2.4, 1.7, 2.0]}
-                  intensity={isDarkTheme ? 0.28 : 0.38}
-                  color={isDarkTheme ? '#c9bfd4' : '#e4d6ca'}
-                />
-                <directionalLight
-                  position={[0, 2.2, -2.5]}
-                  intensity={isDarkTheme ? 0.55 : 0.52}
-                  color={rimLightColor}
-                />
+              {(() => {
+                const envProfile = resolveEnvironmentProfile(roomEnvironment, isDarkTheme, {
+                  lightingMood: roomLightingMood,
+                  rimAccentFallback: activeCharacter.palette.accent,
+                });
+                // Character-specific exposure ratio relative to original model baseline (0.84 dark / 0.90 light)
+                const baseCharExp = isDarkTheme ? 0.84 : 0.9;
+                const charExp = isDarkTheme
+                  ? activeCharacter.materialTuning.exposureDark
+                  : activeCharacter.materialTuning.exposureLight;
+                const charExposureScale = charExp / Math.max(baseCharExp, 0.5);
 
-                <GlbModelScene
-                  key={activeCharacter.id}
-                  modelUrl={modelUrl}
-                  loadUrl={resolvedLoadUrl || modelUrl}
-                  characterConfig={activeCharacter}
-                  motionSettings={activeMotionSettings}
-                  state={state}
-                  unifiedState={unifiedState}
-                  emotion={effectiveEmotion}
-                  emotionIntensity={emotionIntensity}
-                  expressionsEnabled={expressionsEnabled}
-                  audioLevel={audioLevel}
-                  activeGesture={activeGesture}
-                  gestureNonce={gestureNonce}
-                  speechPlan={speechPlan}
-                  headActionNonce={headActionNonce}
-                  presentationMode={cameraPreset}
-                  rigRuntimeRef={rigRuntimeRef}
-                  prefersReducedMotion={prefersReducedMotion}
-                  isDarkTheme={isDarkTheme}
-                  onInspected={handleInspected}
-                  onPresetsReady={handlePresetsReady}
-                  onArmGestureStateChange={handleArmGestureStateChange}
-                />
-                <CameraRig
-                  bounds={cameraPresetsMap[cameraPreset]}
-                  presetKey={cameraPreset}
-                  resetTrigger={resetCameraTrigger}
-                  enableDamping={!isSoftwareGl}
-                />
-              </Canvas>
+                return (
+                  <Canvas
+                    frameloop={pauseContinuousLoop ? 'demand' : 'always'}
+                    dpr={isSoftwareGl ? 1 : [1, 2]}
+                    shadows={!isSoftwareGl}
+                    camera={{ fov: 28, near: 0.08, far: 40, position: [0, 0.722, 1.72] }}
+                    gl={{
+                      alpha: isImmersive,
+                      antialias: !isSoftwareGl,
+                      powerPreference: 'high-performance',
+                      toneMapping: THREE.ACESFilmicToneMapping,
+                      toneMappingExposure: envProfile.exposure * charExposureScale,
+                    }}
+                    className="w-full h-full block"
+                  >
+                    <WebGLContextLifecycle
+                      onContextLost={() => setContextLost(true)}
+                      onContextRestored={() => setContextLost(false)}
+                    />
+                    <EnvironmentLightingRig
+                      profile={envProfile}
+                      stateRimColor={rimLightColor}
+                      characterExposureScale={charExposureScale}
+                      isSoftwareGl={isSoftwareGl}
+                      prefersReducedMotion={prefersReducedMotion}
+                    />
+                    <CompanionEnvironment3D
+                      environment={roomEnvironment}
+                      lightingMood={roomLightingMood}
+                      isDark={isDarkTheme}
+                      prefersReducedMotion={prefersReducedMotion}
+                      floorY={WORLD_FLOOR_Y}
+                      rimAccentColor={activeCharacter.palette.accent}
+                      profile={envProfile}
+                    />
+                    <GlbModelScene
+                      key={activeCharacter.id}
+                      modelUrl={modelUrl}
+                      loadUrl={resolvedLoadUrl || modelUrl}
+                      characterConfig={activeCharacter}
+                      motionSettings={activeMotionSettings}
+                      state={state}
+                      unifiedState={unifiedState}
+                      emotion={effectiveEmotion}
+                      emotionIntensity={emotionIntensity}
+                      expressionsEnabled={expressionsEnabled}
+                      audioLevel={audioLevel}
+                      activeGesture={activeGesture}
+                      gestureNonce={gestureNonce}
+                      speechPlan={speechPlan}
+                      headActionNonce={headActionNonce}
+                      presentationMode={cameraPreset}
+                      rigRuntimeRef={rigRuntimeRef}
+                      prefersReducedMotion={prefersReducedMotion}
+                      isDarkTheme={isDarkTheme}
+                      environmentProfile={envProfile}
+                      outfitTints={activeOutfitTints}
+                      onInspected={handleInspected}
+                      onPresetsReady={handlePresetsReady}
+                      onArmGestureStateChange={handleArmGestureStateChange}
+                    />
+                    <CameraRig
+                      bounds={cameraPresetsMap[cameraPreset]}
+                      presetKey={cameraPreset}
+                      envComposition={envProfile.camera}
+                      envKey={envProfile.id}
+                      resetTrigger={resetCameraTrigger}
+                      enableDamping={!isSoftwareGl}
+                      interactiveCamera={interactiveCamera}
+                      userScale={activeOutfitTints?.scale ?? 1}
+                    />
+                  </Canvas>
+                );
+              })()}
             </Suspense>
           </AvatarErrorBoundary>
         )}
@@ -2501,13 +2716,13 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                 <span>Ātmiya is thinking...</span>
               </div>
             ) : state === 'preparing_audio' ? (
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sky-50 dark:bg-sky-950/85 border border-sky-300 dark:border-sky-500/50 text-sky-800 dark:text-sky-200 text-xs font-medium shadow-sm dark:shadow-lg">
-                <Loader2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 animate-spin" />
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-ink)] text-xs font-medium shadow-sm dark:shadow-lg">
+                <Loader2 className="w-3.5 h-3.5 text-[var(--accent-primary)] animate-spin" />
                 <span>Preparing voice...</span>
               </div>
             ) : state === 'speaking' ? (
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 dark:bg-blue-950/85 border border-blue-300 dark:border-blue-500/50 text-blue-800 dark:text-sky-200 text-xs font-medium shadow-sm dark:shadow-lg">
-                <Volume2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-ink)] text-xs font-medium shadow-sm dark:shadow-lg">
+                <Volume2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>
                   {inspection?.capabilities.hasSpeechMorphs || inspection?.capabilities.hasJawBone
                     ? 'Ātmiya is speaking...'

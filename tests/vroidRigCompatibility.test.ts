@@ -337,4 +337,158 @@ describe('VRoid GLB Asset & Rig Compatibility', () => {
     assert.equal(rig.verifiedCoreMorphs.eyeBlinkLeft, true);
     assert.equal(rig.verifiedCoreMorphs.jawOpen, true);
   });
+
+  it('waves with palm facing viewer (+Z), thumb inward, fingers up, and side-to-side swing on all 3 real GLBs (both arms)', () => {
+    const modelsDir = path.join(process.cwd(), 'public', 'models');
+    const glbFiles = ['atmiya-avatar.glb', 'atmiya-avatar-B.glb', 'atmiya-avatar-c.glb'];
+
+    const loadGlbNodes = (filePath: string) => {
+      const buf = fs.readFileSync(filePath);
+      const jsonLen = buf.readUInt32LE(12);
+      const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8')) as {
+        scene?: number;
+        scenes: Array<{ nodes: number[] }>;
+        skins?: Array<{ joints: number[] }>;
+        nodes: Array<{
+          name?: string;
+          children?: number[];
+          matrix?: number[];
+          translation?: [number, number, number];
+          rotation?: [number, number, number, number];
+          scale?: [number, number, number];
+        }>;
+      };
+      const skinJointSet = new Set(gltf.skins?.[0]?.joints ?? []);
+      const objs = gltf.nodes.map((n, i) => {
+        const obj = skinJointSet.has(i) ? new THREE.Bone() : new THREE.Object3D();
+        obj.name = n.name || `node_${i}`;
+        if (n.matrix) {
+          new THREE.Matrix4().fromArray(n.matrix).decompose(obj.position, obj.quaternion, obj.scale);
+          obj.quaternion.normalize();
+        } else {
+          if (n.translation) obj.position.fromArray(n.translation);
+          if (n.rotation) obj.quaternion.fromArray(n.rotation).normalize();
+          if (n.scale) obj.scale.fromArray(n.scale);
+        }
+        return obj;
+      });
+      gltf.nodes.forEach((n, i) => {
+        n.children?.forEach((c) => objs[i].add(objs[c]));
+      });
+      const root = new THREE.Object3D();
+      gltf.scenes[gltf.scene ?? 0].nodes.forEach((i) => root.add(objs[i]));
+      root.updateMatrixWorld(true);
+      const jointBones = (gltf.skins?.[0]?.joints ?? []).map((idx) => objs[idx] as THREE.Bone);
+      const dummyGeo = new THREE.BufferGeometry();
+      dummyGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+      const dummySkinned = new THREE.SkinnedMesh(dummyGeo, new THREE.MeshBasicMaterial());
+      dummySkinned.bind(new THREE.Skeleton(jointBones));
+      root.add(dummySkinned);
+      return root;
+    };
+
+    for (const file of glbFiles) {
+      for (const side of ['right', 'left'] as const) {
+        const m = side === 'right' ? 1 : -1;
+        const pref = side === 'right' ? 'J_Bip_R_' : 'J_Bip_L_';
+        const root = loadGlbNodes(path.join(modelsDir, file));
+        const rig = inspectGlbRig(root);
+        const runtime = createRigRuntime();
+        assert.equal(rig.rigProfile, 'vroid', `${file} should detect as VRoid`);
+
+        const dt = 1 / 60;
+        // Settle in standing idle first
+        for (let i = 0; i < 60; i += 1) {
+          updateArmHandRig({
+            rig,
+            runtime,
+            prefersReducedMotion: false,
+            delta: dt,
+            postureMode: 'standing',
+            state: 'idle',
+            elapsed: i * dt,
+          });
+        }
+
+        // Start full greeting wave
+        runtime.armGesture = 'wave';
+        runtime.armGestureSide = side;
+        runtime.armGestureElapsed = 0;
+        runtime.armGestureDuration = 2.8;
+
+        const wp = (name: string) => root.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+        let minTipX = Infinity;
+        let maxTipX = -Infinity;
+        let minTipZ = Infinity;
+        let maxTipZ = -Infinity;
+        let centerPalm = new THREE.Vector3();
+        let centerFinger = new THREE.Vector3();
+        let centerThumb = new THREE.Vector3();
+        let sampledCenter = false;
+
+        for (let frame = 0; frame < 180; frame += 1) {
+          updateArmHandRig({
+            rig,
+            runtime,
+            prefersReducedMotion: false,
+            delta: dt,
+            postureMode: 'standing',
+            state: 'speaking',
+            elapsed: frame * dt,
+          });
+          root.updateMatrixWorld(true);
+          const tNorm = (frame * dt) / 2.8;
+          if (tNorm >= 0.34 && tNorm <= 0.72) {
+            const idx1 = wp(`${pref}Index1`);
+            const idx3 = wp(`${pref}Index3`);
+            const mid3 = wp(`${pref}Middle3`);
+            const lit1 = wp(`${pref}Little1`);
+            const thm1 = wp(`${pref}Thumb1`);
+            const thm3 = wp(`${pref}Thumb3`);
+
+            const fingerDir = idx3.clone().sub(idx1).normalize();
+            const thumbDir = thm3.clone().sub(thm1).normalize();
+            const acrossToThumb = idx1.clone().sub(lit1).normalize();
+            const palm =
+              side === 'right'
+                ? new THREE.Vector3().crossVectors(acrossToThumb, fingerDir).normalize()
+                : new THREE.Vector3().crossVectors(fingerDir, acrossToThumb).normalize();
+
+            assert.ok(palm.z > 0.9, `${file} (${side}) t=${tNorm.toFixed(2)} palm.z=${palm.z.toFixed(3)} should face +Z`);
+            assert.ok(fingerDir.y > 0.85, `${file} (${side}) t=${tNorm.toFixed(2)} fingerDir.y=${fingerDir.y.toFixed(3)} should point up`);
+            assert.ok(thumbDir.x * m > 0.35, `${file} (${side}) t=${tNorm.toFixed(2)} thumbDir.x*m=${(thumbDir.x * m).toFixed(3)} should point inward`);
+            assert.ok(Math.abs(thumbDir.z) < 0.35, `${file} (${side}) t=${tNorm.toFixed(2)} thumbDir.z=${thumbDir.z.toFixed(3)} should not point at camera`);
+
+            minTipX = Math.min(minTipX, mid3.x);
+            maxTipX = Math.max(maxTipX, mid3.x);
+            minTipZ = Math.min(minTipZ, mid3.z);
+            maxTipZ = Math.max(maxTipZ, mid3.z);
+
+            if (!sampledCenter && Math.abs(tNorm - 0.5) < 0.02) {
+              sampledCenter = true;
+              centerPalm = palm;
+              centerFinger = fingerDir;
+              centerThumb = thumbDir;
+            }
+          }
+        }
+
+        const dx = maxTipX - minTipX;
+        const dz = maxTipZ - minTipZ;
+        assert.ok(sampledCenter, `${file} (${side}) should sample wave center`);
+        assert.ok(centerPalm.z > 0.95, `${file} (${side}) center palm.z=${centerPalm.z.toFixed(3)}`);
+        assert.ok(centerFinger.y > 0.9, `${file} (${side}) center fingerDir.y=${centerFinger.y.toFixed(3)}`);
+        assert.ok(centerThumb.x * m > 0.45, `${file} (${side}) center thumbDir.x*m=${(centerThumb.x * m).toFixed(3)}`);
+        assert.ok(dx > 0.08, `${file} (${side}) wave side-to-side span dx=${dx.toFixed(3)} should be clearly visible`);
+        assert.ok(dx > dz * 3, `${file} (${side}) wave should sweep side-to-side (dx=${dx.toFixed(3)} > 3*dz=${(dz * 3).toFixed(3)})`);
+        assert.equal(runtime.armGesture, 'none', `${file} (${side}) wave should auto-complete back to idle`);
+
+        resetAllAvatarPoses(runtime);
+        restoreRigBindPose(rig);
+        for (const [bone, initQ] of rig.boneInitialQuaternions.entries()) {
+          assert.ok(bone.quaternion.angleTo(initQ) < 1e-6, `${file} (${side}) drift on ${bone.name}`);
+        }
+      }
+    }
+  });
 });

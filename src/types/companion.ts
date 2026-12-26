@@ -165,8 +165,12 @@ export interface UserProfile {
 export const ROOM_ENVIRONMENT_IDS = [
   'sunlit-study',
   'evening-lounge',
+  'library',
+  'garden',
+  'night-sky',
   'indigo-loft',
   'cream-solarium',
+  'neutral-studio',
 ] as const;
 export type RoomEnvironmentId = (typeof ROOM_ENVIRONMENT_IDS)[number];
 
@@ -188,7 +192,48 @@ export interface RoomConfig {
 
 export type MicPermissionStatus = 'granted' | 'denied' | 'prompt' | 'unsupported' | 'unknown';
 
-export type GameId = 'memory-match' | 'quick-quiz' | 'pattern-match';
+export const ACTIVE_GAME_IDS = [
+  'memory-match',
+  'guess-character',
+  'rock-paper-scissors',
+  'word-quest',
+  'tic-tac-toe',
+  'quiz-duel',
+  'star-catcher',
+  'draw-guess',
+  'companion-quest',
+] as const;
+
+export type ActiveGameId = (typeof ACTIVE_GAME_IDS)[number];
+
+/** Legacy game IDs retained for backward-compatible saved score sanitization. */
+export const LEGACY_GAME_IDS = ['quick-quiz', 'pattern-match'] as const;
+export type LegacyGameId = (typeof LEGACY_GAME_IDS)[number];
+
+export type GameId = ActiveGameId | LegacyGameId;
+
+export type GameOutcome = 'win' | 'loss' | 'draw' | 'completed';
+
+export interface RecentGameEntry {
+  id: string;
+  gameId: GameId;
+  gameTitle: string;
+  score: number;
+  xpEarned: number;
+  outcome: GameOutcome;
+  mode: string;
+  timestamp: number;
+}
+
+export interface GamePlayStats {
+  wins: number;
+  losses: number;
+  draws: number;
+  lastPlayedGameId?: GameId;
+  completedGameIds: GameId[];
+  dailyChallengeDate?: string;
+  recentGames: RecentGameEntry[];
+}
 
 export interface Achievement {
   id: string;
@@ -211,6 +256,7 @@ export interface GameProgress {
   achievements: Achievement[];
   unlockedRoomIds: RoomEnvironmentId[];
   interactionHistory: InteractionHistoryEntry[];
+  playStats?: GamePlayStats;
 }
 
 export const CAMERA_FRAMING_PRESETS = ['close-up', 'upper-body', 'full-body'] as const;
@@ -227,6 +273,14 @@ export interface CharacterMotionSettings {
   animationSpeed: number;
 }
 
+export interface CharacterOutfitTints {
+  topTint?: string;
+  bottomTint?: string;
+  shoesTint?: string;
+  hairTint?: string;
+  scale?: number;
+}
+
 export interface AvatarAppearanceConfig {
   genderVibe: (typeof AVATAR_GENDER_VIBES)[number];
   personaName: string;
@@ -239,6 +293,7 @@ export interface AvatarAppearanceConfig {
   avatarType?: (typeof AVATAR_TYPES)[number];
   selectedCharacterId?: string;
   characterPreferences?: Record<string, CharacterMotionSettings>;
+  characterOutfitTints?: Record<string, CharacterOutfitTints>;
   customImagePath?: string;
   glbModelPath?: string;
   threeWsAvatarId?: string;

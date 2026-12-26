@@ -1727,6 +1727,9 @@ export default function App() {
     gameTitle: string;
     score: number;
     xpReward: number;
+    outcome?: 'win' | 'loss' | 'draw' | 'completed';
+    mode?: string;
+    isDailyFeatured?: boolean;
   }) => {
     const { progress: nextProg, newAchievements, newlyUnlockedRooms } =
       storage.recordGameCompletion(params);
@@ -1984,6 +1987,8 @@ export default function App() {
           progress={progress}
           soundEnabled={isSoundEnabled}
           prefersReducedMotion={prefersReducedMotion}
+          companionName={settings.avatarConfig.personaName || 'Ātmiya'}
+          selectedCharacterId={settings.avatarConfig.selectedCharacterId}
           onCompleteGame={handleCompleteGame}
           onReturnHome={() => handleSelectTab('home')}
         />

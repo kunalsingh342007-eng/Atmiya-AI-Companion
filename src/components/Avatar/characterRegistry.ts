@@ -510,6 +510,89 @@ export function getMotionSettingsForCharacter(
     : { ...character.defaultMotionSettings };
 }
 
+export interface CharacterOutfitSlotMetadata {
+  slot: 'top' | 'bottom' | 'shoes' | 'hair';
+  label: string;
+  materialName: string;
+}
+
+export interface CharacterOutfitConfig {
+  topTint?: string;
+  bottomTint?: string;
+  shoesTint?: string;
+  hairTint?: string;
+  scale?: number;
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export const CHARACTER_OUTFIT_SLOTS: Record<AvatarCharacterId, CharacterOutfitSlotMetadata[]> = {
+  'atmiya-original': [
+    { slot: 'top', label: 'Top (Hoodie)', materialName: 'N00_005_01_Tops_01_CLOTH' },
+    { slot: 'bottom', label: 'Bottoms', materialName: 'N00_001_02_Bottoms_01_CLOTH' },
+    { slot: 'shoes', label: 'Shoes', materialName: 'N00_001_01_Shoes_01_CLOTH' },
+    { slot: 'hair', label: 'Hair', materialName: 'N00_000_Hair_00_HAIR_01..04' },
+  ],
+  'atmiya-b': [
+    { slot: 'top', label: 'Top', materialName: 'N00_007_01_Tops_01_CLOTH' },
+    { slot: 'bottom', label: 'Bottoms', materialName: 'N00_001_03_Bottoms_01_CLOTH' },
+    { slot: 'shoes', label: 'Shoes', materialName: 'N00_005_01_Shoes_01_CLOTH' },
+    { slot: 'hair', label: 'Hair', materialName: 'N00_000_Hair_00_HAIR_01..06' },
+  ],
+  'atmiya-c': [
+    { slot: 'top', label: 'Top (Hoodie)', materialName: 'N00_005_01_Tops_01_CLOTH' },
+    { slot: 'bottom', label: 'Bottoms', materialName: 'N00_001_01_Bottoms_01_CLOTH' },
+    { slot: 'shoes', label: 'Shoes', materialName: 'N00_006_01_Shoes_01_CLOTH' },
+    { slot: 'hair', label: 'Hair', materialName: 'N00_000_Hair_00_HAIR' },
+  ],
+};
+
+function sanitizeHexColor(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return HEX_COLOR_RE.test(trimmed) ? trimmed.toLowerCase() : undefined;
+}
+
+export function sanitizeCharacterOutfitConfig(raw: unknown): CharacterOutfitConfig {
+  if (!raw || typeof raw !== 'object') return {};
+  const obj = raw as Record<string, unknown>;
+  const out: CharacterOutfitConfig = {};
+  const topTint = sanitizeHexColor(obj.topTint);
+  const bottomTint = sanitizeHexColor(obj.bottomTint);
+  const shoesTint = sanitizeHexColor(obj.shoesTint);
+  const hairTint = sanitizeHexColor(obj.hairTint);
+  if (topTint) out.topTint = topTint;
+  if (bottomTint) out.bottomTint = bottomTint;
+  if (shoesTint) out.shoesTint = shoesTint;
+  if (hairTint) out.hairTint = hairTint;
+  if (typeof obj.scale === 'number' && Number.isFinite(obj.scale)) {
+    out.scale = Math.min(1.12, Math.max(0.88, Number(obj.scale.toFixed(2))));
+  }
+  return out;
+}
+
+export function sanitizeAllCharacterOutfitTints(
+  raw: unknown
+): Partial<Record<AvatarCharacterId, CharacterOutfitConfig>> {
+  const out: Partial<Record<AvatarCharacterId, CharacterOutfitConfig>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const obj = raw as Record<string, unknown>;
+  for (const character of AVATAR_CHARACTERS) {
+    if (obj[character.id] && typeof obj[character.id] === 'object') {
+      out[character.id] = sanitizeCharacterOutfitConfig(obj[character.id]);
+    }
+  }
+  return out;
+}
+
+export function getOutfitTintsForCharacter(
+  characterId: string | undefined | null,
+  map?: Partial<Record<string, CharacterOutfitConfig>>
+): CharacterOutfitConfig {
+  const character = resolveCharacterOrFallback(characterId);
+  return sanitizeCharacterOutfitConfig(map?.[character.id]);
+}
+
 export function formatBytesCompact(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;

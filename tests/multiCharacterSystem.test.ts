@@ -5,17 +5,23 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import * as THREE from 'three';
 import {
   AVATAR_CHARACTERS,
+  CHARACTER_OUTFIT_SLOTS,
   DEFAULT_CHARACTER_ID,
   formatBytesCompact,
   getCharacterById,
   getCharacterModelUrl,
   getDefaultCharacter,
   getMotionSettingsForCharacter,
+  getOutfitTintsForCharacter,
   isValidCharacterId,
   resolveCharacterOrFallback,
+  sanitizeAllCharacterOutfitTints,
   sanitizeCharacterMotionSettings,
+  sanitizeCharacterOutfitConfig,
   sanitizeCharacterPreferences,
 } from '../src/components/Avatar/characterRegistry';
+import { getEnvironmentLightingPreset } from '../src/components/Avatar/CompanionEnvironment3D';
+import { ROOM_ENVIRONMENT_IDS } from '../src/types/companion';
 import {
   createRigRuntime,
   inspectGlbRig,
@@ -358,5 +364,65 @@ describe('Multi-Character 3D Avatar System', () => {
 
     assert.equal(runtime.blinkProgress, -1, 'Auto-blink must remain inactive in listening state');
     assert.equal(inf[dict['Fcl_MTH_A']], 0, 'Mouth must remain closed during listening state');
+  });
+
+  it('verifies outfit tint sanitization, per-character GLB material slots, and all 3D environments', () => {
+    const sanitized = sanitizeCharacterOutfitConfig({
+      topTint: '#E3B8C0',
+      bottomTint: 'not-a-hex',
+      shoesTint: 'javascript:alert(1)',
+      hairTint: '#c8b4cc',
+      scale: 2.5,
+    });
+    assert.deepEqual(sanitized, {
+      topTint: '#e3b8c0',
+      hairTint: '#c8b4cc',
+      scale: 1.12,
+    });
+
+    const lowScale = sanitizeCharacterOutfitConfig({ scale: 0.2 });
+    assert.equal(lowScale.scale, 0.88);
+
+    const map = sanitizeAllCharacterOutfitTints({
+      'atmiya-b': { topTint: '#dfb09d', scale: 1.04 },
+      'unknown-id': { topTint: '#112233' },
+    });
+    assert.ok('atmiya-b' in map);
+    assert.ok(!('unknown-id' in map));
+    assert.equal(getOutfitTintsForCharacter('atmiya-b', map).topTint, '#dfb09d');
+    assert.equal(getOutfitTintsForCharacter('atmiya-c', map).topTint, undefined);
+
+    // Ensure every declared clothing/hair slot exists inside the corresponding real GLB file
+    for (const character of AVATAR_CHARACTERS) {
+      const fullPath = path.join(process.cwd(), 'public', 'models', character.fileName);
+      const buf = fs.readFileSync(fullPath);
+      const jsonLen = buf.readUInt32LE(12);
+      const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8')) as {
+        materials?: Array<{ name?: string }>;
+      };
+      const matNames = (gltf.materials ?? []).map((m) => m.name ?? '');
+      const slots = CHARACTER_OUTFIT_SLOTS[character.id];
+      assert.equal(slots.length, 4);
+      assert.ok(matNames.some((n) => /Tops/i.test(n)), `${character.fileName} missing Tops material`);
+      assert.ok(matNames.some((n) => /Bottoms/i.test(n)), `${character.fileName} missing Bottoms material`);
+      assert.ok(matNames.some((n) => /Shoes/i.test(n)), `${character.fileName} missing Shoes material`);
+      assert.ok(matNames.some((n) => /Hair/i.test(n)), `${character.fileName} missing Hair material`);
+    }
+
+    // Verify all 7 room environments resolve valid lighting presets and storage keeps defaults unlocked
+    assert.ok(ROOM_ENVIRONMENT_IDS.includes('library'));
+    assert.ok(ROOM_ENVIRONMENT_IDS.includes('garden'));
+    assert.ok(ROOM_ENVIRONMENT_IDS.includes('night-sky'));
+    for (const envId of ROOM_ENVIRONMENT_IDS) {
+      const darkPreset = getEnvironmentLightingPreset(envId, true, '#b5654d');
+      const lightPreset = getEnvironmentLightingPreset(envId, false, '#b5654d');
+      assert.ok(darkPreset.keyIntensity > 0 && lightPreset.keyIntensity > 0);
+      assert.ok(darkPreset.plinthTop.startsWith('#'));
+    }
+
+    const progress = storage.getProgress();
+    assert.ok(progress.unlockedRoomIds.includes('library'));
+    assert.ok(progress.unlockedRoomIds.includes('garden'));
+    assert.ok(progress.unlockedRoomIds.includes('night-sky'));
   });
 });

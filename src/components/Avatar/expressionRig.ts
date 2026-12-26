@@ -2609,15 +2609,20 @@ export function updateArmHandRig(params: {
 
         switch (runtime.armGesture) {
           case 'wave':
-            gShY = 0.08 * m;
-            gShZ = -0.1 * m;
-            gArmY = 0.36 * m;
-            gArmZ = 0.32 * m;
-            gForeY = 0.24 * m;
-            gForeZ = (-1.42 + waveOscillation * 0.32) * m;
-            gHandX = 0.05;
-            gHandY = 0.1 * m;
-            gHandZ = waveOscillation * 0.85 * m;
+            // VRoid T-pose local frame: palm faces -Y, fingers extend ±X, thumb points +Z.
+            // Roll upper arm around X so local Y aligns with world +Z; bend elbow and wave
+            // around local Y so the open palm faces the viewer (+Z) and sweeps side-to-side (±X).
+            gShY = 0.24 * m;
+            gShZ = -0.08 * m;
+            gArmX = -1.56;
+            gArmY = -0.28 * m;
+            gArmZ = -0.04 * m;
+            gForeX = 0;
+            gForeY = (1.7 + waveOscillation * 0.5) * m;
+            gForeZ = 0;
+            gHandX = 0.22;
+            gHandY = (0.04 + waveOscillation * 1.15) * m;
+            gHandZ = 0;
             break;
           case 'open-palm':
             gShY = 0.08 * m;

@@ -1,106 +1,57 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { playGameSound } from '../../services/gameAudio';
-import { SubpageBackdrop } from '../Layout/CompanionPagePrimitives';
 import {
-  ArrowLeft,
+  BookOpen,
   CheckCircle2,
   Coffee,
   Compass,
   Flower2,
-  Home,
   Moon,
-  Pause,
-  Play,
-  RotateCcw,
+  Music,
   Sparkles,
   Sun,
-  Trophy,
 } from 'lucide-react';
+import { playGameSound } from '../../services/gameAudio';
+import {
+  MEMORY_DIFFICULTIES,
+  calculateMemoryScore,
+  createMemoryDeck,
+  type MemoryCardItem,
+  type MemoryDifficulty,
+} from './gameLogic';
+import { getGameById } from './gameRegistry';
+import {
+  GameLayout,
+  GamePausedOverlay,
+  GameReadyScreen,
+  GameResultScreen,
+  type SharedGameProps,
+} from './GameLayout';
 
-interface CardItem {
-  uid: number;
-  pairId: string;
-  label: string;
-  accentClass: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
+const SYMBOL_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  lotus: Flower2,
+  sun: Sun,
+  moon: Moon,
+  chai: Coffee,
+  star: Sparkles,
+  compass: Compass,
+  book: BookOpen,
+  music: Music,
+};
 
-const CARD_PAIRS = [
-  {
-    pairId: 'lotus',
-    label: 'Lotus',
-    accentClass:
-      'text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-400/50 bg-rose-50 dark:bg-rose-950/50',
-    icon: Flower2,
-  },
-  {
-    pairId: 'sun',
-    label: 'Sunrise',
-    accentClass:
-      'text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-400/50 bg-amber-50 dark:bg-amber-950/50',
-    icon: Sun,
-  },
-  {
-    pairId: 'moon',
-    label: 'Crescent',
-    accentClass:
-      'text-blue-700 dark:text-sky-200 border-blue-300 dark:border-blue-400/50 bg-blue-50 dark:bg-blue-950/50',
-    icon: Moon,
-  },
-  {
-    pairId: 'chai',
-    label: 'Chai',
-    accentClass:
-      'text-orange-700 dark:text-orange-200 border-orange-300 dark:border-orange-400/50 bg-orange-50 dark:bg-orange-950/50',
-    icon: Coffee,
-  },
-  {
-    pairId: 'star',
-    label: 'Spark',
-    accentClass:
-      'text-sky-700 dark:text-sky-200 border-sky-300 dark:border-sky-400/50 bg-sky-50 dark:bg-sky-950/50',
-    icon: Sparkles,
-  },
-  {
-    pairId: 'compass',
-    label: 'Compass',
-    accentClass:
-      'text-emerald-700 dark:text-emerald-200 border-emerald-300 dark:border-emerald-400/50 bg-emerald-50 dark:bg-emerald-950/50',
-    icon: Compass,
-  },
-];
+const meta = getGameById('memory-match')!;
 
-function createShuffledDeck(): CardItem[] {
-  const deck: CardItem[] = [];
-  let uid = 0;
-  CARD_PAIRS.forEach((p) => {
-    deck.push({ uid: uid++, ...p });
-    deck.push({ uid: uid++, ...p });
-  });
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
-  }
-  return deck;
-}
-
-interface MemoryMatchGameProps {
-  soundEnabled: boolean;
-  prefersReducedMotion: boolean;
-  onComplete: (score: number, xpReward: number) => void;
-  onBackToHub: () => void;
-  onReturnHome: () => void;
-}
-
-export const MemoryMatchGame: React.FC<MemoryMatchGameProps> = ({
+export const MemoryMatchGame: React.FC<SharedGameProps> = ({
   soundEnabled,
   prefersReducedMotion,
+  companionName,
+  companionPortraitUrl,
   onComplete,
   onBackToHub,
   onReturnHome,
 }) => {
+  const [difficulty, setDifficulty] = useState<MemoryDifficulty>('medium');
   const [phase, setPhase] = useState<'ready' | 'playing' | 'paused' | 'won'>('ready');
-  const [deck, setDeck] = useState<CardItem[]>(() => createShuffledDeck());
+  const [deck, setDeck] = useState<MemoryCardItem[]>(() => createMemoryDeck('medium'));
   const [flippedIndices, setFlippedIndices] = useState<number[]>([]);
   const [matchedPairIds, setMatchedPairIds] = useState<string[]>([]);
   const [moves, setMoves] = useState(0);
@@ -118,16 +69,17 @@ export const MemoryMatchGame: React.FC<MemoryMatchGameProps> = ({
 
   useEffect(() => {
     if (phase !== 'playing') return;
-    const timer = setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
+    const timer = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, [phase]);
 
-  const startNewGame = () => {
+  const diffCfg = MEMORY_DIFFICULTIES[difficulty];
+
+  const startNewGame = (nextDiff: MemoryDifficulty = difficulty) => {
     if (checkTimeoutRef.current) clearTimeout(checkTimeoutRef.current);
     reportedWinRef.current = false;
-    setDeck(createShuffledDeck());
+    setDifficulty(nextDiff);
+    setDeck(createMemoryDeck(nextDiff));
     setFlippedIndices([]);
     setMatchedPairIds([]);
     setMoves(0);
@@ -140,7 +92,7 @@ export const MemoryMatchGame: React.FC<MemoryMatchGameProps> = ({
   const handleCardClick = (index: number) => {
     if (phase !== 'playing' || isChecking) return;
     const card = deck[index];
-    if (flippedIndices.includes(index) || matchedPairIds.includes(card.pairId)) return;
+    if (!card || flippedIndices.includes(index) || matchedPairIds.includes(card.pairId)) return;
 
     playGameSound('flip', soundEnabled);
     const nextFlipped = [...flippedIndices, index];
@@ -162,214 +114,155 @@ export const MemoryMatchGame: React.FC<MemoryMatchGameProps> = ({
         setIsChecking(false);
         playGameSound('match', soundEnabled);
 
-        if (nextMatched.length === CARD_PAIRS.length && !reportedWinRef.current) {
+        if (nextMatched.length === diffCfg.pairs && !reportedWinRef.current) {
           reportedWinRef.current = true;
-          const computedScore = Math.max(40, 140 - nextMoves * 5 - Math.floor(elapsedSeconds / 2));
+          const finalScore = calculateMemoryScore(difficulty, nextMoves, elapsedSeconds);
           setPhase('won');
           playGameSound('win', soundEnabled);
-          onComplete(computedScore, 25);
+          onComplete({
+            score: finalScore,
+            xpReward: diffCfg.xpReward,
+            outcome: 'win',
+            mode: diffCfg.label,
+          });
         }
       } else {
         checkTimeoutRef.current = setTimeout(() => {
           setFlippedIndices([]);
           setIsChecking(false);
-        }, 700);
+        }, prefersReducedMotion ? 450 : 680);
       }
     }
   };
 
-  const finalScore = Math.max(40, 140 - moves * 5 - Math.floor(elapsedSeconds / 2));
+  const finalScore = calculateMemoryScore(difficulty, moves, elapsedSeconds);
 
   return (
-    <SubpageBackdrop>
-      <div className="max-w-2xl w-full mx-auto px-4 py-5 sm:py-7 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onBackToHub}
-            className="h-10 px-3.5 rounded-xl atmiya-card hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer transition"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Games</span>
-          </button>
-
-          <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-            <span className="tabular-nums font-semibold text-[var(--accent-ink)]">
-              Pairs {matchedPairIds.length}/{CARD_PAIRS.length}
-            </span>
-            <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
-            <span className="tabular-nums">Moves {moves}</span>
-            <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
-            <span className="tabular-nums">{elapsedSeconds}s</span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl atmiya-card p-5 sm:p-6 shadow-sm space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg sm:text-xl font-bold text-[var(--text-primary)]">
-                Memory Match
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Flip two cards at a time to pair all 6 cozy symbols.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {phase === 'playing' && (
+    <GameLayout
+      title={meta.title}
+      subtitle="Flip two hidden cards at a time to uncover every matching pair."
+      rules={meta.rules}
+      controlsHint={meta.controlsHint}
+      supportsPause
+      isPlaying={phase === 'playing'}
+      isPaused={phase === 'paused'}
+      soundEnabled={soundEnabled}
+      onTogglePause={() => setPhase((p) => (p === 'playing' ? 'paused' : 'playing'))}
+      onRestart={phase !== 'ready' ? () => startNewGame(difficulty) : undefined}
+      onBackToHub={() => {
+        if (checkTimeoutRef.current) clearTimeout(checkTimeoutRef.current);
+        onBackToHub();
+      }}
+      hudItems={[
+        { label: 'Pairs', value: `${matchedPairIds.length}/${diffCfg.pairs}`, highlight: true },
+        { label: 'Moves', value: moves },
+        { label: 'Time', value: `${elapsedSeconds}s` },
+      ]}
+    >
+      {phase === 'ready' ? (
+        <GameReadyScreen
+          heading="Take a calm focus round"
+          description="Select a grid size and pair every symbol in as few moves as you can."
+          controlsHint={meta.controlsHint}
+          companion={{
+            name: companionName,
+            portraitUrl: companionPortraitUrl,
+            line: 'No rush at all — trust your visual memory and enjoy the rhythm.',
+          }}
+          options={
+            <div className="inline-flex flex-wrap items-center justify-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
+              {(Object.keys(MEMORY_DIFFICULTIES) as MemoryDifficulty[]).map((key) => (
                 <button
+                  key={key}
                   type="button"
-                  onClick={() => setPhase('paused')}
-                  className="h-10 px-3.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => setDifficulty(key)}
+                  className={`min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                    difficulty === key
+                      ? 'bg-[var(--accent-primary)] text-white shadow-sm'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
                 >
-                  <Pause className="w-3.5 h-3.5" />
-                  <span>Pause</span>
+                  {MEMORY_DIFFICULTIES[key].label}
                 </button>
-              )}
-              {phase === 'paused' && (
-                <button
-                  type="button"
-                  onClick={() => setPhase('playing')}
-                  className="h-10 px-3.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>Resume</span>
-                </button>
-              )}
-              {phase !== 'ready' && (
-                <button
-                  type="button"
-                  onClick={startNewGame}
-                  className="h-10 px-3.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Restart</span>
-                </button>
-              )}
+              ))}
             </div>
-          </div>
-
-          {phase === 'ready' ? (
-            <div className="py-10 px-4 rounded-2xl atmiya-card-subtle text-center space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-ink)] flex items-center justify-center mx-auto">
-                <Sparkles className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                  Ready for a calm focus round?
-                </h3>
-                <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
-                  Match all 6 pairs to earn +25 XP and unlock achievements. Works completely offline.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={startNewGame}
-                className="h-11 px-6 rounded-xl atmiya-btn-primary text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
-              >
-                <Play className="w-4 h-4" />
-                <span>Start Game</span>
-              </button>
-            </div>
-          ) : phase === 'won' ? (
-            <div
-              className={`py-8 px-4 rounded-2xl bg-[var(--accent-soft)] border border-amber-400/45 text-center space-y-4 ${
-                prefersReducedMotion ? '' : 'animate-fadeIn'
-              }`}
-            >
-              <div className="w-14 h-14 rounded-2xl bg-amber-400/20 border border-amber-400/50 text-[var(--accent-warm)] flex items-center justify-center mx-auto">
-                <Trophy className="w-7 h-7" />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-xl font-bold text-[var(--text-primary)]">
-                  All Pairs Matched!
-                </h3>
-                <p className="text-xs text-[var(--text-secondary)] tabular-nums">
-                  Finished in {moves} moves ({elapsedSeconds}s) · Score {finalScore} · +25 XP earned
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={startNewGame}
-                  className="h-11 px-5 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Play Again</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onReturnHome}
-                  className="h-11 px-5 rounded-xl atmiya-card hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <Home className="w-4 h-4" />
-                  <span>Back to Companion</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="relative">
-              {phase === 'paused' && (
-                <div className="absolute inset-0 z-10 rounded-2xl atmiya-glass-strong flex flex-col items-center justify-center gap-3 p-4">
-                  <p className="text-sm font-semibold text-[var(--text-primary)]">Game Paused</p>
-                  <button
-                    type="button"
-                    onClick={() => setPhase('playing')}
-                    className="h-10 px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>Resume Round</span>
-                  </button>
-                </div>
-              )}
-
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 sm:gap-3">
-                {deck.map((card, idx) => {
-                  const isFlipped = flippedIndices.includes(idx);
-                  const isMatched = matchedPairIds.includes(card.pairId);
-                  const isRevealed = isFlipped || isMatched;
-                  const Icon = card.icon;
-
-                  return (
-                    <button
-                      key={card.uid}
-                      type="button"
-                      onClick={() => handleCardClick(idx)}
-                      disabled={isRevealed || phase !== 'playing'}
-                      aria-label={
-                        isRevealed
-                          ? `${card.label} card${isMatched ? ' matched' : ''}`
-                          : `Hidden card ${idx + 1}`
-                      }
-                      className={`h-24 sm:h-28 rounded-2xl border-2 flex flex-col items-center justify-center gap-1.5 transition cursor-pointer select-none ${
-                        isRevealed
-                          ? `${card.accentClass} shadow-sm`
-                          : 'bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] border-[var(--border-hairline)] hover:border-[var(--accent-border)] text-[var(--text-muted)]'
-                      }`}
-                    >
-                      {isRevealed ? (
-                        <>
-                          <Icon className="w-6 h-6 sm:w-7 sm:h-7" />
-                          <span className="text-[11px] font-semibold tracking-wide flex items-center gap-1">
-                            {card.label}
-                            {isMatched && (
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-300" />
-                            )}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="font-display text-lg text-[var(--accent-ink)]/70">
-                          आ
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          }
+          startLabel="Start Memory Match"
+          onStart={() => startNewGame(difficulty)}
+        />
+      ) : phase === 'won' ? (
+        <GameResultScreen
+          outcome="win"
+          title="All pairs matched!"
+          summary={`You cleared the ${diffCfg.label.toLowerCase()} board cleanly.`}
+          stats={[
+            { label: 'Score', value: finalScore },
+            { label: 'Moves', value: moves },
+            { label: 'Time', value: `${elapsedSeconds}s` },
+          ]}
+          xpEarned={diffCfg.xpReward}
+          prefersReducedMotion={prefersReducedMotion}
+          companion={{
+            name: companionName,
+            portraitUrl: companionPortraitUrl,
+            line: 'That was wonderfully sharp. Ready for another board?',
+          }}
+          onPlayAgain={() => startNewGame(difficulty)}
+          onBackToHub={onBackToHub}
+          onReturnHome={onReturnHome}
+        />
+      ) : (
+        <div className="relative">
+          {phase === 'paused' && (
+            <GamePausedOverlay
+              onResume={() => setPhase('playing')}
+              onRestart={() => startNewGame(difficulty)}
+            />
           )}
+
+          <div className={`grid ${diffCfg.gridClass} gap-2.5 sm:gap-3`}>
+            {deck.map((card, idx) => {
+              const isFlipped = flippedIndices.includes(idx);
+              const isMatched = matchedPairIds.includes(card.pairId);
+              const isRevealed = isFlipped || isMatched;
+              const Icon = SYMBOL_ICONS[card.pairId] ?? Sparkles;
+
+              return (
+                <button
+                  key={card.uid}
+                  type="button"
+                  onClick={() => handleCardClick(idx)}
+                  disabled={isRevealed || phase !== 'playing'}
+                  aria-label={
+                    isRevealed
+                      ? `${card.label} card${isMatched ? ', matched' : ''}`
+                      : `Hidden card ${idx + 1}`
+                  }
+                  className={`h-24 sm:h-28 rounded-2xl border-2 flex flex-col items-center justify-center gap-1.5 transition cursor-pointer select-none disabled:cursor-default ${
+                    isRevealed
+                      ? `${card.accentClass} shadow-sm`
+                      : 'bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] border-[var(--border-hairline)] hover:border-[var(--accent-border)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  {isRevealed ? (
+                    <>
+                      <Icon className="w-6 h-6 sm:w-7 sm:h-7" />
+                      <span className="text-xs font-semibold flex items-center gap-1">
+                        {card.label}
+                        {isMatched && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-display text-xl text-[var(--accent-ink)]/70">आ</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
-    </SubpageBackdrop>
+      )}
+    </GameLayout>
   );
 };

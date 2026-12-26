@@ -1,4 +1,17 @@
-export type GameSoundEffect = 'tap' | 'flip' | 'match' | 'correct' | 'wrong' | 'win' | 'pad0' | 'pad1' | 'pad2' | 'pad3';
+export type GameSoundEffect =
+  | 'tap'
+  | 'flip'
+  | 'match'
+  | 'correct'
+  | 'wrong'
+  | 'win'
+  | 'lose'
+  | 'draw'
+  | 'combo'
+  | 'pad0'
+  | 'pad1'
+  | 'pad2'
+  | 'pad3';
 
 let sharedAudioCtx: AudioContext | null = null;
 
@@ -55,9 +68,21 @@ export function playGameSound(effect: GameSoundEffect, soundEnabled: boolean): v
         playTone(ctx, 587.33, 0.12, 0, 'sine', 0.08);
         playTone(ctx, 783.99, 0.18, 0.08, 'sine', 0.08);
         break;
+      case 'combo':
+        playTone(ctx, 659.25, 0.09, 0, 'sine', 0.07);
+        playTone(ctx, 880, 0.12, 0.06, 'sine', 0.075);
+        break;
       case 'wrong':
         playTone(ctx, 260, 0.18, 0, 'triangle', 0.07);
         playTone(ctx, 210, 0.22, 0.12, 'triangle', 0.07);
+        break;
+      case 'lose':
+        playTone(ctx, 329.63, 0.16, 0, 'triangle', 0.065);
+        playTone(ctx, 261.63, 0.24, 0.13, 'triangle', 0.065);
+        break;
+      case 'draw':
+        playTone(ctx, 440, 0.14, 0, 'sine', 0.06);
+        playTone(ctx, 440, 0.16, 0.14, 'sine', 0.06);
         break;
       case 'win':
         playTone(ctx, 523.25, 0.14, 0, 'sine', 0.09);
