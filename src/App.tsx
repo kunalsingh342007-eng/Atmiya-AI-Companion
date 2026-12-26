@@ -80,7 +80,7 @@ export default function App() {
   const [activeConvId, setActiveConvId] = useState<string | null>(storage.getActiveConversationId());
   const [systemStatus, setSystemStatus] = useState<SystemStatus>({
     isKeyConfigured: false,
-    model: 'gemini-4-hydrogen',
+    model: 'gemini-helium',
     ttsModel: 'gemini-3.8-flash-lite-tts',
     transcribeModel: 'gemini-3.5-transcribe',
     supportedVoices: ['Kore', 'Puck', 'Fenrir', 'Zephyr', 'Charon'],

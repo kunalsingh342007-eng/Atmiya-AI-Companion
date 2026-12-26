@@ -36,7 +36,7 @@ export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({
       className={`${SIZE_CLASSES[size]} rounded-full overflow-hidden shrink-0 flex items-center justify-center font-semibold select-none ring-1 ring-[var(--border-hairline)] ${
         showImage
           ? 'bg-[var(--bg-elevated)]'
-          : 'bg-gradient-to-br from-violet-600 via-purple-600 to-cyan-600 text-white'
+          : 'bg-gradient-to-br from-[#8e4a62] via-[#a35c59] to-[#c48a69] text-[#fffbf7]'
       } ${className}`}
     >
       {showImage ? (

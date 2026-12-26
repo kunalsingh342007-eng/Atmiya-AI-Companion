@@ -87,7 +87,7 @@ type NdjsonStreamEvent =
 
 const DEFAULT_SYSTEM_STATUS: SystemStatus = {
   isKeyConfigured: false,
-  model: 'gemini-4-hydrogen',
+  model: 'gemini-helium',
   ttsModel: 'gemini-3.8-flash-lite-tts',
   transcribeModel: 'gemini-3.5-transcribe',
   supportedVoices: [...SUPPORTED_TTS_VOICES],

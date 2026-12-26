@@ -189,7 +189,7 @@ export const AtmiyaThreeAvatar: React.FC<AtmiyaThreeAvatarProps> = ({
           <button
             type="button"
             onClick={handleRetry}
-            className="text-indigo-600 dark:text-amber-200 hover:text-indigo-800 dark:hover:text-white inline-flex items-center gap-1 underline cursor-pointer"
+            className="text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
             <RefreshCw className="w-3 h-3" />
             <span>Retry 3D</span>
@@ -202,19 +202,19 @@ export const AtmiyaThreeAvatar: React.FC<AtmiyaThreeAvatarProps> = ({
   // Subtle conversational state glow around the transparent 3D viewport
   const auraGlow = useMemo(() => {
     if (state === 'speaking') {
-      const intensity = Math.min(0.55, 0.25 + audioLevel * 0.35);
-      return `radial-gradient(circle at 50% 45%, rgba(59, 130, 246, ${intensity}), transparent 66%)`;
+      const intensity = Math.min(0.5, 0.24 + audioLevel * 0.3);
+      return `radial-gradient(circle at 50% 45%, rgba(184, 108, 134, ${intensity}), transparent 66%)`;
     }
     if (state === 'preparing_audio') {
-      return 'radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.24), transparent 66%)';
+      return 'radial-gradient(circle at 50% 45%, rgba(212, 137, 108, 0.22), transparent 66%)';
     }
     if (state === 'listening') {
-      return 'radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.28), transparent 66%)';
+      return 'radial-gradient(circle at 50% 45%, rgba(212, 137, 108, 0.28), transparent 66%)';
     }
     if (state === 'thinking') {
-      return 'radial-gradient(circle at 50% 45%, rgba(251, 191, 36, 0.24), transparent 66%)';
+      return 'radial-gradient(circle at 50% 45%, rgba(207, 166, 96, 0.24), transparent 66%)';
     }
-    return 'radial-gradient(circle at 50% 50%, rgba(99, 102, 241, 0.14), transparent 68%)';
+    return 'radial-gradient(circle at 50% 50%, rgba(184, 108, 134, 0.14), transparent 68%)';
   }, [state, audioLevel]);
 
   const containerSize = isImmersive
@@ -246,7 +246,7 @@ export const AtmiyaThreeAvatar: React.FC<AtmiyaThreeAvatarProps> = ({
         {(resolvingRecord || !isLoaded) && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 pointer-events-none">
             <Loader2
-              className={`w-7 h-7 text-indigo-600 dark:text-amber-200 ${prefersReducedMotion ? '' : 'animate-spin'}`}
+              className={`w-7 h-7 text-[var(--accent-primary)] ${prefersReducedMotion ? '' : 'animate-spin'}`}
             />
             <span className="px-3 py-1 rounded-full bg-white/90 dark:bg-slate-950/75 border border-slate-200 dark:border-white/15 text-[11px] font-medium text-slate-800 dark:text-slate-100 backdrop-blur-md">
               Loading 3D Companion...

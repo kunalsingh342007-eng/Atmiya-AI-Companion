@@ -39,7 +39,7 @@ const SUGGESTION_SETS = [
       label: 'Practice Hinglish chat.',
       text: 'Aaj mujhse thodi baat Hinglish mein karo so I can practice speaking comfortably.',
       icon: MessageCircle,
-      iconColor: 'text-cyan-600 dark:text-cyan-300',
+      iconColor: 'text-[var(--accent-cyan)]',
     },
     {
       label: 'Share a calming thought.',
@@ -60,7 +60,7 @@ export const QuickStarters: React.FC<QuickStartersProps> = ({
   return (
     <div className="w-full space-y-2 atmiya-blur-fade">
       <div className="flex items-center justify-between gap-2 px-0.5">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <span className="text-xs font-medium text-[var(--text-muted)]">
           Try saying
         </span>
         <div className="flex items-center gap-1">

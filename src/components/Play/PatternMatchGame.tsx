@@ -47,12 +47,12 @@ const PADS = [
   },
   {
     id: 3,
-    label: 'Indigo Lotus',
+    label: 'Plum Lotus',
     sound: 'pad3' as const,
     idleClass:
-      'bg-indigo-50 dark:bg-indigo-950/75 border-indigo-300 dark:border-indigo-400/40 text-indigo-900 dark:text-indigo-100 hover:bg-indigo-100 dark:hover:bg-indigo-900/80',
+      'bg-[#f5ecf0] dark:bg-[#2d1e25]/85 border-[#c9a1b1] dark:border-[#b86c86]/40 text-[#5b2d3f] dark:text-[#f0d3de] hover:bg-[#ecdce3] dark:hover:bg-[#3a2630]',
     litClass:
-      'bg-indigo-500 border-indigo-200 text-white shadow-[0_0_24px_rgba(99,102,241,0.65)] scale-[1.02]',
+      'bg-[#8e4a62] border-[#e4b5c4] text-white shadow-[0_0_24px_rgba(142,74,98,0.58)] scale-[1.02]',
     icon: Flower2,
   },
 ];

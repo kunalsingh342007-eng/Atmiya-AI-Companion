@@ -736,11 +736,32 @@ ${languageInstruction}
         );
       });
 
-    const attempts: Array<{ model: string; useJsonSchema: boolean; delayMs: number; timeoutMs: number }> = [
-      { model: SERVER_MODELS.chatPrimary, useJsonSchema: true, delayMs: 0, timeoutMs: 20000 },
-      { model: SERVER_MODELS.chatFallback, useJsonSchema: true, delayMs: 350, timeoutMs: 18000 },
-      { model: SERVER_MODELS.chatPrimary, useJsonSchema: true, delayMs: 700, timeoutMs: 18000 },
-      { model: SERVER_MODELS.chatFallback, useJsonSchema: false, delayMs: 400, timeoutMs: 15000 },
+    const attempts: Array<{
+      model: string;
+      useJsonSchema: boolean;
+      thinkingLevel?: ThinkingLevel;
+      delayMs: number;
+      timeoutMs: number;
+    }> = [
+      {
+        model: SERVER_MODELS.chatPrimary,
+        useJsonSchema: true,
+        thinkingLevel: ThinkingLevel.MINIMAL,
+        delayMs: 0,
+        timeoutMs: 14000,
+      },
+      {
+        model: SERVER_MODELS.chatFallback,
+        useJsonSchema: true,
+        delayMs: 250,
+        timeoutMs: 12000,
+      },
+      {
+        model: SERVER_MODELS.chatFallback,
+        useJsonSchema: false,
+        delayMs: 250,
+        timeoutMs: 10000,
+      },
     ];
 
     let parsedPayload: {
@@ -770,7 +791,7 @@ ${languageInstruction}
           contents,
           config: {
             systemInstruction: attemptInstruction,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            ...(attempt.thinkingLevel ? { thinkingConfig: { thinkingLevel: attempt.thinkingLevel } } : {}),
             ...(attempt.useJsonSchema
               ? {
                   responseMimeType: 'application/json',
@@ -800,13 +821,13 @@ ${languageInstruction}
         }
         lastAttemptError = err;
         const parsedErr = parseGeminiError(err);
-        if (parsedErr.isQuota || parsedErr.isAuth || parsedErr.isBadRequest) {
+        if (parsedErr.isQuota || parsedErr.isAuth || (parsedErr.isBadRequest && i === attempts.length - 1)) {
           throw err;
         }
         logServerWarn(
           '/api/chat',
           parsedErr.code,
-          `Attempt ${i + 1} (${attempt.model}) failed: ${parsedErr.message}`,
+          `Attempt ${i + 1} (${attempt.model}, schema=${attempt.useJsonSchema}) failed: ${parsedErr.message}`,
           { status: parsedErr.httpStatus, requestId }
         );
       } finally {

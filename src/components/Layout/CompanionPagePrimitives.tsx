@@ -17,22 +17,22 @@ export const SubpageBackdrop: React.FC<SubpageBackdropProps> = ({
   <div
     className={`relative h-full w-full overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-200 ${className}`}
   >
-    {/* Subtle daylight violet/cyan ambient wash (Light mode only) */}
+    {/* Subtle warm ivory & dusty-rose ambient wash (Light mode only) */}
     <div
       aria-hidden="true"
       className="dark:hidden pointer-events-none fixed inset-0 z-0"
       style={{
         background:
-          'radial-gradient(ellipse 62% 52% at 18% 12%, rgba(109, 40, 217, 0.07), transparent 58%), radial-gradient(ellipse 52% 48% at 86% 84%, rgba(8, 145, 178, 0.06), transparent 58%)',
+          'radial-gradient(ellipse 62% 52% at 16% 12%, rgba(142, 74, 98, 0.065), transparent 58%), radial-gradient(ellipse 52% 48% at 86% 84%, rgba(181, 101, 77, 0.055), transparent 58%)',
       }}
     />
-    {/* Subtle midnight violet/cyan ambient wash (Dark mode only) */}
+    {/* Subtle warm espresso & soft-plum ambient wash (Dark mode only) */}
     <div
       aria-hidden="true"
       className="hidden dark:block pointer-events-none fixed inset-0 z-0"
       style={{
         background:
-          'radial-gradient(ellipse 60% 50% at 20% 12%, rgba(124, 58, 237, 0.14), transparent 58%), radial-gradient(ellipse 54% 48% at 84% 84%, rgba(34, 211, 238, 0.06), transparent 58%)',
+          'radial-gradient(ellipse 60% 50% at 18% 12%, rgba(184, 108, 134, 0.11), transparent 58%), radial-gradient(ellipse 54% 48% at 84% 84%, rgba(207, 166, 96, 0.06), transparent 58%)',
       }}
     />
     <div className="relative z-10 min-h-full w-full flex flex-col">

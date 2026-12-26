@@ -40,9 +40,9 @@ const FallbackLotusMark: React.FC<{ className?: string }> = ({ className = 'w-8 
   >
     <defs>
       <linearGradient id="atmiya-fallback-lotus" x1="10" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#a78bfa" />
-        <stop offset="52%" stopColor="#7c3aed" />
-        <stop offset="100%" stopColor="#22d3ee" />
+        <stop offset="0%" stopColor="#d49aa9" />
+        <stop offset="52%" stopColor="#9a526a" />
+        <stop offset="100%" stopColor="#cfa660" />
       </linearGradient>
     </defs>
     <path
@@ -170,12 +170,6 @@ export const GameShell: React.FC<GameShellProps> = ({
                     }`}
                   />
                   <span className="hidden lg:inline truncate">{item.label}</span>
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className="hidden lg:block ml-auto w-1.5 h-1.5 rounded-full bg-cyan-300/90"
-                    />
-                  )}
                 </button>
               );
             })}

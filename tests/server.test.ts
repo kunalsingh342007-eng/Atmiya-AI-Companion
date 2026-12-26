@@ -62,7 +62,8 @@ describe('Server API, Security Headers, CORS, Rate Limiting & Client API', () =>
 
     const body = (await res.json()) as Record<string, unknown>;
     assert.equal(body.isKeyConfigured, false);
-    assert.equal(typeof body.model, 'string');
+    assert.equal(body.model, 'gemini-helium');
+    assert.equal(serverConfigModule.SERVER_MODELS.chatFallback, 'gemini-3.5-flash-lite');
     assert.equal(Array.isArray(body.supportedVoices), true);
   });
 

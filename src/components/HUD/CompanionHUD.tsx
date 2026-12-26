@@ -24,6 +24,7 @@ import {
   Settings,
   Sun,
   User,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -42,6 +43,8 @@ interface CompanionHUDProps {
   onToggleSound: () => void;
   onToggleTheme: () => void;
   onChangeLanguage: (lang: CompanionLanguage) => void;
+  activeCharacterName?: string;
+  onOpenCharacters?: () => void;
   onOpenSettings: () => void;
   onRevisitOnboarding?: () => void;
 }
@@ -67,6 +70,8 @@ export const CompanionHUD: React.FC<CompanionHUDProps> = ({
   onToggleSound,
   onToggleTheme,
   onChangeLanguage,
+  activeCharacterName,
+  onOpenCharacters,
   onOpenSettings,
   onRevisitOnboarding,
 }) => {
@@ -109,10 +114,16 @@ export const CompanionHUD: React.FC<CompanionHUDProps> = ({
     <header className="relative z-20 w-full px-3 sm:px-5 pt-3 pb-1 flex items-center justify-between gap-2 shrink-0">
       {/* Top-Left: Contextual Greeting + Active Companion State */}
       <div className="flex items-center gap-2 min-w-0">
-        <div className="atmiya-glass px-3.5 py-2 rounded-full min-w-0 max-w-[46vw] sm:max-w-[260px]">
-          <span className="text-xs font-semibold tracking-[-0.01em] text-[var(--text-primary)] truncate block">
+        <div className="atmiya-glass px-3.5 py-2 rounded-full min-w-0 max-w-[54vw] sm:max-w-[360px] flex items-center gap-2">
+          <span className="text-xs font-semibold tracking-[-0.01em] text-[var(--text-primary)] truncate">
             {greetingText}
           </span>
+          {activeCharacterName && (
+            <span className="hidden sm:inline text-[11px] font-medium text-[var(--text-muted)] truncate shrink-0">
+              <span aria-hidden="true" className="mr-1.5">·</span>
+              {activeCharacterName}
+            </span>
+          )}
         </div>
 
         {showActiveMood && (
@@ -297,6 +308,21 @@ export const CompanionHUD: React.FC<CompanionHUDProps> = ({
                 <User className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>Edit Profile</span>
               </button>
+
+              {onOpenCharacters && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsProfileMenuOpen(false);
+                    onOpenCharacters();
+                  }}
+                  className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer transition"
+                >
+                  <Users className="w-3.5 h-3.5 text-[var(--accent-warm)]" />
+                  <span>Switch Character</span>
+                </button>
+              )}
 
               <button
                 type="button"

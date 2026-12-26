@@ -2204,7 +2204,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
 
   const stageContainerClasses = isImmersive
     ? 'relative w-full h-full min-h-[200px]'
-    : 'relative w-56 h-56 sm:w-80 sm:h-80 md:w-96 md:h-96 rounded-full overflow-hidden border border-white/15 bg-gradient-to-b from-slate-900 via-slate-950 to-indigo-950 shadow-2xl transition-shadow duration-300';
+    : 'relative w-56 h-56 sm:w-80 sm:h-80 md:w-96 md:h-96 rounded-full overflow-hidden border border-[#e8d6c6]/18 bg-gradient-to-b from-[#2c211f] via-[#1f1716] to-[#16100f] shadow-2xl transition-shadow duration-300';
 
   return (
     <div
@@ -2491,8 +2491,8 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
         {!isImmersive && (
           <div className="flex flex-wrap items-center justify-center gap-2">
             {state === 'listening' ? (
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-cyan-50 dark:bg-cyan-950/85 border border-cyan-300 dark:border-cyan-500/50 text-cyan-800 dark:text-cyan-200 text-xs font-medium shadow-sm dark:shadow-lg">
-                <Mic className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[var(--accent-cyan-soft)] border border-[var(--accent-cyan-border)] text-[var(--accent-cyan-ink)] text-xs font-medium shadow-sm dark:shadow-lg">
+                <Mic className="w-3.5 h-3.5 text-[var(--accent-cyan)]" />
                 <span>Listening to you...</span>
               </div>
             ) : state === 'thinking' ? (

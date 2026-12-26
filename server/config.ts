@@ -23,8 +23,8 @@ export const VALID_TTS_VOICES = ['Kore', 'Puck', 'Fenrir', 'Zephyr', 'Charon'] a
 export type ServerTtsVoice = (typeof VALID_TTS_VOICES)[number];
 
 export const SERVER_MODELS = {
-  chatPrimary: 'gemini-4-hydrogen',
-  chatFallback: 'gemini-3.1-flash-lite',
+  chatPrimary: 'gemini-helium',
+  chatFallback: 'gemini-3.5-flash-lite',
   tts: 'gemini-3.8-flash-lite-tts',
   transcribe: 'gemini-3.5-transcribe',
 } as const;

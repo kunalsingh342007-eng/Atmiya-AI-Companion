@@ -35,21 +35,21 @@ const GAMES: {
     title: 'Math Quiz',
     subtitle: 'Test your skills',
     accentTint:
-      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#17122e]/95 dark:via-[#111226]/92 dark:to-[#0d1019]/95',
+      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#271d1b]/95 dark:via-[#1f1817]/92 dark:to-[#181312]/95',
   },
   {
     id: 'memory-match',
     title: 'Memory Game',
     subtitle: 'Remember & Win',
     accentTint:
-      'hover:border-[var(--accent-cyan-border)] dark:bg-gradient-to-r dark:from-[#0f1c2e]/95 dark:via-[#0f1424]/92 dark:to-[#0d1019]/95',
+      'hover:border-[var(--accent-cyan-border)] dark:bg-gradient-to-r dark:from-[#2a1e1a]/95 dark:via-[#201816]/92 dark:to-[#181312]/95',
   },
   {
     id: 'pattern-match',
     title: 'Puzzle Game',
     subtitle: 'Solve the puzzle',
     accentTint:
-      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#19152e]/95 dark:via-[#101322]/92 dark:to-[#0d1019]/95',
+      'hover:border-[var(--accent-border)] dark:bg-gradient-to-r dark:from-[#261c21]/95 dark:via-[#1f1719]/92 dark:to-[#181312]/95',
   },
 ];
 

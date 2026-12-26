@@ -100,7 +100,7 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
         aria-pressed={isListening}
         className={`h-11 px-5 sm:px-6 rounded-full text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-55 disabled:cursor-not-allowed ${
           isListening
-            ? 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg ring-2 ring-cyan-300/60'
+            ? 'bg-[#a85540] hover:bg-[#944734] text-white shadow-lg ring-2 ring-[#d4896c]/55'
             : 'atmiya-btn-primary'
         }`}
       >
@@ -122,7 +122,7 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
         }
         className={secondaryPill}
       >
-        <Hand className="w-4 h-4 text-amber-500 dark:text-amber-300" />
+        <Hand className="w-4 h-4 text-[var(--accent-warm)]" />
         <span>Wave</span>
       </button>
 

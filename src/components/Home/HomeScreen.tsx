@@ -21,8 +21,12 @@ import { DialoguePanel } from '../Dialogue/DialoguePanel';
 import { InteractionBar } from './InteractionBar';
 import { ConversationPanel } from './ConversationPanel';
 import { CharacterPickerModal } from '../Avatar/CharacterSelector';
-import type { AvatarCharacterId, CharacterMotionSettings } from '../Avatar/characterRegistry';
-import { PanelRightOpen, Sparkles, X } from 'lucide-react';
+import {
+  AvatarCharacterId,
+  CharacterMotionSettings,
+  resolveCharacterOrFallback,
+} from '../Avatar/characterRegistry';
+import { PanelRightOpen, X } from 'lucide-react';
 
 interface HomeScreenProps {
   settings: CompanionSettings;
@@ -165,7 +169,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   }, [messages.length, isThinking, chatError]);
 
-  const companionName = settings.avatarConfig.personaName?.trim() || 'Ātmiya';
+  const activeCharacter = resolveCharacterOrFallback(
+    settings.avatarConfig.selectedCharacterId,
+    settings.avatarConfig.glbModelPath
+  );
+  const companionName = settings.avatarConfig.personaName?.trim() || activeCharacter.name;
 
   return (
     <div className="flex flex-col md:flex-row h-full w-full overflow-hidden">
@@ -204,6 +212,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onToggleSound={onToggleSound}
                 onToggleTheme={onToggleTheme}
                 onChangeLanguage={onChangeLanguage}
+                activeCharacterName={activeCharacter.name}
+                onOpenCharacters={
+                  onSelectCharacter && onUpdateCharacterMotionSettings
+                    ? () => setIsCharactersModalOpen(true)
+                    : undefined
+                }
                 onOpenSettings={onOpenSettings}
                 onRevisitOnboarding={onRevisitOnboarding}
               />
@@ -249,8 +263,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
               {showFirstTimeHint && !speechBubbleText && (
                 <div className="pointer-events-none absolute bottom-3 inset-x-0 z-20 flex justify-center px-3 atmiya-blur-fade">
-                  <div className="pointer-events-auto rounded-full atmiya-glass-strong text-[var(--text-primary)] px-3.5 py-1.5 text-[11px] font-medium flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                  <div className="pointer-events-auto rounded-full atmiya-glass-strong text-[var(--text-primary)] px-4 py-1.5 text-[11px] font-medium flex items-center gap-2">
                     <span>Tap {companionName} to greet, or talk &amp; message below</span>
                     <button
                       type="button"

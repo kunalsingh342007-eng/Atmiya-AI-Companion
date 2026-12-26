@@ -168,8 +168,8 @@ export const DialoguePanel: React.FC<DialoguePanelProps> = ({
             <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
               {isListening ? (
                 <>
-                  <Mic className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-300 shrink-0 mt-0.5 sm:mt-0" />
-                  <AudioLevelBars level={Math.max(0.2, audioLevel)} toneClass="bg-cyan-600 dark:bg-cyan-300" />
+                  <Mic className="w-3.5 h-3.5 text-[var(--accent-cyan)] shrink-0 mt-0.5 sm:mt-0" />
+                  <AudioLevelBars level={Math.max(0.2, audioLevel)} toneClass="bg-[var(--accent-cyan)]" />
                   <span className="text-[var(--text-primary)] font-medium break-words leading-snug">
                     {userTranscript
                       ? `Listening: “${userTranscript}”`
@@ -339,7 +339,7 @@ export const DialoguePanel: React.FC<DialoguePanelProps> = ({
               }
               className={`h-11 w-11 rounded-full inline-flex items-center justify-center transition cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
                 isListening
-                  ? 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-md ring-2 ring-cyan-400/55'
+                  ? 'bg-[#a85540] hover:bg-[#944734] text-white shadow-md ring-2 ring-[#d4896c]/55'
                   : isMicDenied || isMicMuted || isMicUnsupported
                   ? 'bg-amber-50 dark:bg-amber-950/75 hover:bg-amber-100 dark:hover:bg-amber-900 border border-amber-300 dark:border-amber-500/45 text-amber-700 dark:text-amber-200'
                   : 'atmiya-btn-primary'

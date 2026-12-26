@@ -161,11 +161,11 @@ export const MessageList: React.FC<MessageListProps> = ({
         return (
           <div
             key={index}
-            className="my-2.5 max-w-full rounded-xl overflow-hidden bg-[#0a0c16] border border-violet-400/20 text-xs font-mono"
+            className="my-2.5 max-w-full rounded-xl overflow-hidden bg-[#181312] border border-[#e8d6c6]/18 text-xs font-mono"
           >
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#121526] border-b border-violet-400/15 text-slate-300">
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#231b19] border-b border-[#e8d6c6]/12 text-[#d6c8bc]">
               <span className="flex items-center gap-1.5 min-w-0 text-[11px] font-sans font-semibold">
-                <Terminal className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                <Terminal className="w-3.5 h-3.5 text-[#cfa660] shrink-0" />
                 <span className="truncate">{language || 'code'}</span>
               </span>
               <button
@@ -187,7 +187,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                 )}
               </button>
             </div>
-            <pre className="p-3 max-w-full overflow-x-auto text-violet-100 leading-relaxed">
+            <pre className="p-3 max-w-full overflow-x-auto text-[#f5eee6] leading-relaxed">
               <code>{code}</code>
             </pre>
           </div>

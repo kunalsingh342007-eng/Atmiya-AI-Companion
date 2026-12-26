@@ -153,7 +153,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               aria-label={isRecording ? 'Stop voice recording' : 'Record voice message'}
               className={`h-11 w-11 sm:h-10 sm:w-10 rounded-xl flex items-center justify-center transition cursor-pointer ${
                 isRecording
-                  ? 'bg-cyan-600 text-white ring-2 ring-cyan-400/50'
+                  ? 'bg-[#a85540] text-white ring-2 ring-[#d4896c]/55'
                   : 'bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--accent-cyan-border)] hover:text-[var(--accent-cyan)]'
               }`}
               title={isRecording ? 'Stop recording' : 'Record voice'}

@@ -511,7 +511,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                           : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <ImageIcon className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-300 shrink-0" />
+                      <ImageIcon className="w-3.5 h-3.5 text-[var(--accent-cyan)] shrink-0" />
                       <span className="truncate">2D Portrait</span>
                     </button>
                   </div>

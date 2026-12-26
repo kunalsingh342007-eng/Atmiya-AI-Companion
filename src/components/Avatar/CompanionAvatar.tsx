@@ -134,13 +134,13 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
   const auraStyles = useMemo(() => {
     switch (state) {
       case 'listening':
-        return 'from-cyan-400/35 via-violet-500/25 to-purple-500/18';
+        return 'from-[#d4896c]/35 via-[#b86c86]/22 to-[#cfa660]/16';
       case 'thinking':
-        return 'from-amber-300/30 via-violet-400/25 to-purple-500/18';
+        return 'from-[#cfa660]/30 via-[#b86c86]/22 to-[#d4896c]/16';
       case 'preparing_audio':
-        return 'from-cyan-400/32 via-violet-400/25 to-purple-500/18';
+        return 'from-[#d4896c]/30 via-[#b86c86]/22 to-[#cfa660]/16';
       case 'speaking':
-        return 'from-violet-400/42 via-purple-400/32 to-cyan-400/22';
+        return 'from-[#b86c86]/42 via-[#d4896c]/28 to-[#cfa660]/20';
       case 'interrupted':
         return 'from-amber-400/30 via-rose-400/20 to-transparent';
       case 'error':
@@ -153,14 +153,14 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
           case 'encouraging':
           case 'excited':
           case 'winking':
-            return 'from-amber-200/26 via-violet-300/24 to-cyan-300/18';
+            return 'from-[#cfa660]/26 via-[#b86c86]/22 to-[#d4896c]/16';
           case 'sad':
           case 'worried':
           case 'disappointed':
           case 'empathetic':
-            return 'from-violet-400/28 via-slate-500/24 to-transparent';
+            return 'from-[#b86c86]/26 via-[#6b5a55]/24 to-transparent';
           default:
-            return 'from-violet-400/24 via-cyan-300/16 to-transparent';
+            return 'from-[#b86c86]/22 via-[#cfa660]/14 to-transparent';
         }
     }
   }, [state, emotion]);
@@ -229,7 +229,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
       {/* Respectful Interactive Greeting Popup on Tap */}
       {tapReaction && (
         <div className="absolute -top-3 z-30 pointer-events-none flex items-center gap-1.5 animate-fadeIn">
-          <div className="px-3.5 py-1.5 rounded-xl bg-white/95 dark:bg-slate-950/92 text-slate-900 dark:text-amber-100 text-xs font-medium shadow-xl border border-indigo-200 dark:border-indigo-300/30 flex items-center gap-2 backdrop-blur-md">
+          <div className="px-3.5 py-1.5 rounded-xl atmiya-glass-strong text-[var(--text-primary)] text-xs font-medium shadow-xl flex items-center gap-2">
             <Heart className="w-3.5 h-3.5 text-rose-500 dark:text-rose-300" />
             <span>"Namaste! I'm right here."</span>
           </div>
@@ -256,7 +256,7 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
         }}
       >
         <div
-          className={`w-full h-full ${innerMaskClasses} overflow-hidden bg-gradient-to-b from-slate-800 via-slate-900 to-indigo-950 flex items-center justify-center transition-transform duration-300 relative`}
+          className={`w-full h-full ${innerMaskClasses} overflow-hidden bg-gradient-to-b from-[#2f2321] via-[#211817] to-[#171110] flex items-center justify-center transition-transform duration-300 relative`}
           style={{
             transform: prefersReducedMotion
               ? 'none'
@@ -292,9 +292,9 @@ export const CompanionAvatar: React.FC<CompanionAvatarProps> = ({
               />
             </div>
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#0f1120] via-[#17122e] to-[#0a1320] text-white">
-              <span className="font-display text-6xl font-bold text-violet-200">आ</span>
-              <span className="mt-2 text-xs tracking-widest uppercase text-slate-300">
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#231917] via-[#2c1d22] to-[#1a1312] text-[#f5eee6]">
+              <span className="font-display text-6xl font-bold text-[#e4b5c4]">आ</span>
+              <span className="mt-2 text-xs tracking-wide text-[#c2b5aa]">
                 {config.personaName || 'Ātmiya'}
               </span>
             </div>
