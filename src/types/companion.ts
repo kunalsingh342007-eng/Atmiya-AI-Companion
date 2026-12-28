@@ -306,6 +306,9 @@ export interface AvatarAppearanceConfig {
 export const VOICE_ENGINES = ['gemini-native', 'browser-tts', 'none'] as const;
 export type VoiceEngine = (typeof VOICE_ENGINES)[number];
 
+export const VOICE_SELECTION_MODES = ['auto', 'manual'] as const;
+export type VoiceSelectionMode = (typeof VOICE_SELECTION_MODES)[number];
+
 export const THEME_MODES = ['auto', 'dark', 'light'] as const;
 export type ThemeMode = (typeof THEME_MODES)[number];
 
@@ -316,6 +319,8 @@ export interface CompanionSettings {
   language: CompanionLanguage;
   personality: CompanionPersonality;
   voiceEngine: VoiceEngine;
+  /** 'auto' (default) follows the active avatar's voice; 'manual' uses selectedVoice override. */
+  voiceSelectionMode?: VoiceSelectionMode;
   selectedVoice: string;
   speechRate: number;
   autoSpeakResponse: boolean;

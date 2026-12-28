@@ -11,6 +11,7 @@ import type {
 import type { TtsStreamChunk } from './api';
 import { DEFAULT_VAD_CONFIG, VoiceActivityDetector, type VadConfig } from './vad';
 import { getErrorMessage } from '../utils/errors';
+import type { VoiceGenderPreference } from '../components/Avatar/characterRegistry';
 
 interface SpeechRecognitionResultAlternativeLike {
   transcript?: string;
@@ -129,10 +130,194 @@ export function decodePcm16LeToFloat32(
   return { samples, nextCarryByte };
 }
 
-function resolveSpeechSynthesisLang(lang: string, text: string): 'hi-IN' | 'en-IN' {
+export interface BrowserVoiceSelectionOptions {
+  genderPreference?: VoiceGenderPreference;
+  preferredVoiceNames?: readonly string[];
+  pitch?: number;
+  rateMultiplier?: number;
+}
+
+export interface BrowserVoiceSelectionResult<T extends { name: string; lang: string }> {
+  voice: T | null;
+  matchedLanguage: boolean;
+  matchedGender: boolean;
+  isFallback: boolean;
+}
+
+const FEMININE_VOICE_HINTS = [
+  'neerja',
+  'swara',
+  'heera',
+  'lekha',
+  'kavya',
+  'ananya',
+  'veena',
+  'aditi',
+  'priya',
+  'aria',
+  'jenny',
+  'zira',
+  'samantha',
+  'victoria',
+  'karen',
+  'moira',
+  'tessa',
+  'susan',
+  'fiona',
+  'kate',
+  'female',
+  'woman',
+  'girl',
+];
+
+const MASCULINE_VOICE_HINTS = [
+  'prabhat',
+  'madhur',
+  'rishi',
+  'hemant',
+  'ravi',
+  'arjun',
+  'kabir',
+  'guy',
+  'david',
+  'mark',
+  'daniel',
+  'alex',
+  'fred',
+  'george',
+  'oliver',
+  'thomas',
+  'arthur',
+  'james',
+  'male',
+  'man',
+];
+
+function inferVoiceGenderHint(voiceName: string): VoiceGenderPreference | null {
+  const lower = voiceName.toLowerCase();
+  const matchesFem = FEMININE_VOICE_HINTS.some((hint) => lower.includes(hint));
+  const matchesMasc = MASCULINE_VOICE_HINTS.some((hint) => {
+    // Avoid matching 'man' inside 'woman' or 'samantha' or 'male' inside 'female'
+    if (hint === 'man' || hint === 'male') {
+      return new RegExp(`\\b${hint}\\b`, 'i').test(lower);
+    }
+    return lower.includes(hint);
+  });
+  if (matchesMasc && !matchesFem) return 'masculine';
+  if (matchesFem && !matchesMasc) return 'feminine';
+  return null;
+}
+
+export function resolveSpeechSynthesisLang(lang: string, text: string): 'hi-IN' | 'en-IN' {
   if (lang === 'hi' || lang === 'hi-IN') return 'hi-IN';
   if (/[\u0900-\u097F]/.test(text)) return 'hi-IN';
   return 'en-IN';
+}
+
+/**
+ * Selects the best available browser SpeechSynthesis voice matching target language
+ * and character gender preference, degrading gracefully when exact matches are missing.
+ */
+export function selectBestBrowserVoice<T extends { name: string; lang: string }>(
+  voices: readonly T[],
+  targetLang: 'hi-IN' | 'en-IN',
+  options?: BrowserVoiceSelectionOptions
+): BrowserVoiceSelectionResult<T> {
+  if (!voices.length) {
+    return {
+      voice: null,
+      matchedLanguage: false,
+      matchedGender: false,
+      isFallback: true,
+    };
+  }
+
+  const desiredGender = options?.genderPreference;
+  const preferredNames = (options?.preferredVoiceNames ?? []).map((n) => n.toLowerCase());
+
+  let bestVoice: T | null = null;
+  let bestScore = -1;
+  let bestLangMatch = false;
+  let bestGenderMatch = false;
+
+  for (const voice of voices) {
+    const vLang = (voice.lang || '').toLowerCase();
+    const vName = (voice.name || '').toLowerCase();
+    let score = 0;
+
+    // Language affinity (highest priority so Hindi/Hinglish/English stay intelligible)
+    let langMatch = false;
+    if (targetLang === 'hi-IN') {
+      if (vLang === 'hi-in' || vLang.startsWith('hi-')) {
+        score += 120;
+        langMatch = true;
+      } else if (vLang === 'hi') {
+        score += 110;
+        langMatch = true;
+      } else if (vLang.startsWith('en-in')) {
+        score += 55;
+      } else if (vLang.startsWith('en')) {
+        score += 25;
+      }
+    } else {
+      if (vLang.startsWith('en-in')) {
+        score += 120;
+        langMatch = true;
+      } else if (vLang.startsWith('en-gb') || vLang.startsWith('en-us')) {
+        score += 95;
+        langMatch = true;
+      } else if (vLang.startsWith('en')) {
+        score += 80;
+        langMatch = true;
+      } else if (vLang.startsWith('hi')) {
+        score += 25;
+      }
+    }
+
+    // Preferred named voice boost (ordered by character profile priority)
+    const prefIdx = preferredNames.findIndex((p) => vName.includes(p));
+    if (prefIdx !== -1) {
+      score += Math.max(20, 60 - prefIdx * 5);
+    }
+
+    // Gender preference scoring
+    let genderMatch = false;
+    if (desiredGender) {
+      const inferred = inferVoiceGenderHint(voice.name);
+      if (inferred === desiredGender) {
+        score += 50;
+        genderMatch = true;
+      } else if (inferred && inferred !== desiredGender) {
+        score -= 35;
+      }
+    }
+
+    // Slight preference for natural/neural cloud voices when scores tie
+    if (vName.includes('natural') || vName.includes('neural') || vName.includes('google')) {
+      score += 6;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestVoice = voice;
+      bestLangMatch = langMatch;
+      bestGenderMatch = genderMatch;
+    }
+  }
+
+  return {
+    voice: bestVoice,
+    matchedLanguage: bestLangMatch,
+    matchedGender: desiredGender ? bestGenderMatch : true,
+    isFallback: !bestLangMatch || Boolean(desiredGender && !bestGenderMatch),
+  };
+}
+
+function clampBrowserPitch(pitch: number | undefined, gender?: VoiceGenderPreference): number {
+  if (typeof pitch === 'number' && Number.isFinite(pitch)) {
+    return Math.max(0.85, Math.min(1.15, pitch));
+  }
+  return gender === 'masculine' ? 0.94 : gender === 'feminine' ? 1.04 : 1.0;
 }
 
 class SpeechService {
@@ -784,7 +969,8 @@ class SpeechService {
     lang: string,
     rate = 1.0,
     onEnd?: () => void,
-    onStart?: () => void
+    onStart?: () => void,
+    voiceOptions?: BrowserVoiceSelectionOptions
   ): void {
     if (typeof window === 'undefined' || !window.speechSynthesis || !text.trim()) {
       onEnd?.();
@@ -795,24 +981,24 @@ class SpeechService {
     const token = ++this.playbackToken;
 
     const normalizedLang = resolveSpeechSynthesisLang(lang, text);
-    const clampedRate = Math.max(0.7, Math.min(1.4, rate));
+    const rateMult = voiceOptions?.rateMultiplier ?? 1.0;
+    const clampedRate = Math.max(0.7, Math.min(1.4, rate * rateMult));
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = normalizedLang;
     utterance.rate = clampedRate;
+    utterance.pitch = clampBrowserPitch(voiceOptions?.pitch, voiceOptions?.genderPreference);
 
     const voices = window.speechSynthesis.getVoices();
-    let matchedVoice = null;
-
-    if (normalizedLang === 'hi-IN') {
-      matchedVoice = voices.find((v) => v.lang.startsWith('hi'));
-    }
-    if (!matchedVoice) {
-      matchedVoice = voices.find(
-        (v) => v.lang.startsWith('en-IN') || v.lang.startsWith('en-GB') || v.lang.startsWith('en')
-      );
-    }
-    if (matchedVoice) {
-      utterance.voice = matchedVoice;
+    const matched = selectBestBrowserVoice(voices, normalizedLang, voiceOptions);
+    if (matched.voice) {
+      utterance.voice = matched.voice;
+      // Avoid forcing an unnatural pitch shift if the browser already selected a matching-gender voice
+      if (matched.matchedGender) {
+        utterance.pitch = clampBrowserPitch(
+          voiceOptions?.pitch !== undefined ? (voiceOptions.pitch + 1.0) / 2 : 1.0,
+          voiceOptions?.genderPreference
+        );
+      }
     }
 
     this.isSpeaking = true;
@@ -910,7 +1096,8 @@ class SpeechService {
       onStart?: () => void;
       onEnd?: () => void;
       onBlocked?: () => void;
-    }
+    },
+    voiceOptions?: BrowserVoiceSelectionOptions
   ): Promise<SpeechPlaybackOutcome> {
     if (typeof window === 'undefined' || !window.speechSynthesis || !text.trim()) {
       return Promise.resolve('unsupported');
@@ -926,23 +1113,23 @@ class SpeechService {
 
     return new Promise((resolve) => {
       const normalizedLang = resolveSpeechSynthesisLang(lang, text);
-      const clampedRate = Math.max(0.7, Math.min(1.4, rate));
+      const rateMult = voiceOptions?.rateMultiplier ?? 1.0;
+      const clampedRate = Math.max(0.7, Math.min(1.4, rate * rateMult));
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = normalizedLang;
       utterance.rate = clampedRate;
+      utterance.pitch = clampBrowserPitch(voiceOptions?.pitch, voiceOptions?.genderPreference);
 
       const voices = window.speechSynthesis.getVoices();
-      let matchedVoice =
-        normalizedLang === 'hi-IN'
-          ? voices.find((v) => v.lang.startsWith('hi'))
-          : null;
-      if (!matchedVoice) {
-        matchedVoice = voices.find(
-          (v) => v.lang.startsWith('en-IN') || v.lang.startsWith('en-GB') || v.lang.startsWith('en')
-        );
-      }
-      if (matchedVoice) {
-        utterance.voice = matchedVoice;
+      const matched = selectBestBrowserVoice(voices, normalizedLang, voiceOptions);
+      if (matched.voice) {
+        utterance.voice = matched.voice;
+        if (matched.matchedGender) {
+          utterance.pitch = clampBrowserPitch(
+            voiceOptions?.pitch !== undefined ? (voiceOptions.pitch + 1.0) / 2 : 1.0,
+            voiceOptions?.genderPreference
+          );
+        }
       }
 
       let settled = false;

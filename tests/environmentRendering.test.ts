@@ -13,6 +13,7 @@ import {
 } from '../src/components/Avatar/environmentRegistry';
 import { AVATAR_CHARACTERS } from '../src/components/Avatar/characterRegistry';
 import { inspectGlbRig, restoreRigBindPose } from '../src/components/Avatar/expressionRig';
+import { computeSafeZoneCameraFraming } from '../src/components/Avatar/RealisticAvatar';
 import { ROOM_ENVIRONMENT_IDS, type RoomLightingMood } from '../src/types/companion';
 import { storage } from '../src/services/storage';
 
@@ -370,6 +371,208 @@ describe('Environment-Aware 3D Character Rendering System', () => {
             feetNdc.y <= 1.0 && feetNdc.y >= -1.0,
             `${char.fileName} in ${envId} (aspect=${aspect.toFixed(2)}): feet clipped ndc.y=${feetNdc.y.toFixed(3)}`
           );
+        }
+      }
+    }
+  });
+
+  it('contains zero unwanted base, pedestal, platform, or disc meshes in all 3 GLBs and disables pedestals over photo backdrops', () => {
+    const modelsDir = path.join(process.cwd(), 'public', 'models');
+    const artifactPattern = /base|floor|ground|stand|pedestal|plane|disc|platform|shadow|stage/i;
+    const allowedBonePattern = /^J_Bip_[LR]_ToeBase$/i;
+
+    for (const char of AVATAR_CHARACTERS) {
+      const glbPath = path.join(modelsDir, path.basename(char.modelPath));
+      const { gltf } = loadGlbMetrics(glbPath);
+
+      const suspectNodes = gltf.nodes
+        .map((n) => n.name || '')
+        .filter((name) => artifactPattern.test(name) && !allowedBonePattern.test(name));
+      const suspectMeshes = (gltf.meshes || [])
+        .map((m) => m.name || '')
+        .filter((name) => artifactPattern.test(name));
+
+      assert.deepEqual(
+        suspectNodes,
+        [],
+        `${char.fileName} contains unexpected base/platform nodes: ${suspectNodes.join(', ')}`
+      );
+      assert.deepEqual(
+        suspectMeshes,
+        [],
+        `${char.fileName} contains unexpected base/platform meshes: ${suspectMeshes.join(', ')}`
+      );
+    }
+
+    for (const envId of ['sunlit-study', 'evening-lounge'] as const) {
+      for (const isDark of [false, true]) {
+        const p = resolveEnvironmentProfile(envId, isDark);
+        assert.equal(p.hasPhotoBackdrop, true, `${envId} should be marked as photo backdrop`);
+        assert.equal(p.floor.plinthOpacity, 0, `${envId} should have zero plinth opacity`);
+        assert.equal(p.floor.groundOpacity, 0, `${envId} should have zero circular ground disc opacity`);
+        assert.equal(p.floor.emissiveRimIntensity, 0, `${envId} should have zero emissive ring intensity`);
+      }
+    }
+  });
+
+  it('keeps head and feet strictly inside unobstructed safe viewport bands across desktop, tablet, mobile, mic banner, and scales', () => {
+    const modelsDir = path.join(process.cwd(), 'public', 'models');
+    const viewports = [
+      { label: 'desktop', width: 1440, height: 900, insets: { top: 60, bottom: 136 } },
+      { label: 'laptop', width: 1280, height: 720, insets: { top: 60, bottom: 136 } },
+      { label: 'tablet', width: 768, height: 960, insets: { top: 56, bottom: 144 } },
+      { label: 'mobile-portrait', width: 390, height: 780, insets: { top: 52, bottom: 120 } },
+      { label: 'mobile-mic-banner', width: 390, height: 780, insets: { top: 52, bottom: 162 } },
+      { label: 'narrow-phone', width: 320, height: 610, insets: { top: 52, bottom: 120 } },
+      { label: 'mobile-landscape', width: 844, height: 340, insets: { top: 44, bottom: 96 } },
+    ];
+
+    for (const char of AVATAR_CHARACTERS) {
+      const glbPath = path.join(modelsDir, path.basename(char.modelPath));
+      const { root } = loadGlbMetrics(glbPath);
+      const rig = inspectGlbRig(root);
+      restoreRigBindPose(rig);
+      root.updateMatrixWorld(true);
+
+      const rawBox = new THREE.Box3().setFromObject(root);
+      const rawSize = new THREE.Vector3();
+      rawBox.getSize(rawSize);
+      const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.001);
+      const normScale = 2.0 / maxDim;
+      const normHeight = rawSize.y * normScale;
+
+      const feetY = WORLD_FLOOR_Y;
+      const headTopY = feetY + normHeight;
+      const fullCenterY = (feetY + headTopY) / 2;
+      const fullHalfH = (normHeight / 2) * Math.max(char.cameraFraming.fullBodyPadding / 1.06, 1.0);
+      let shoulderHalfW: number | null = null;
+      if (rig.bones.leftArm && rig.bones.rightArm) {
+        const lPos = new THREE.Vector3();
+        const rPos = new THREE.Vector3();
+        rig.bones.leftArm.getWorldPosition(lPos);
+        rig.bones.rightArm.getWorldPosition(rPos);
+        shoulderHalfW = ((lPos.distanceTo(rPos) * normScale) / 2) * 1.65;
+      }
+      const fullHalfW =
+        shoulderHalfW !== null
+          ? Math.max(shoulderHalfW * 1.35, 0.42)
+          : Math.min((rawSize.x * normScale) / 2, 0.48);
+      const fullHalfD = (rawSize.z * normScale) / 2;
+
+      const fullBounds = {
+        targetY: fullCenterY,
+        cameraYOffset: normHeight * 0.04,
+        halfH: fullHalfH,
+        halfW: fullHalfW,
+        halfD: fullHalfD,
+        fov: 35,
+      };
+      const upperBounds = {
+        targetY: feetY + normHeight * 0.68,
+        cameraYOffset: normHeight * 0.02,
+        halfH: normHeight * 0.34,
+        halfW: fullHalfW,
+        halfD: fullHalfD,
+        fov: 35,
+      };
+      const closeBounds = {
+        targetY: feetY + normHeight * 0.84,
+        cameraYOffset: 0,
+        halfH: normHeight * 0.19,
+        halfW: fullHalfW * 0.65,
+        halfD: fullHalfD,
+        fov: 32,
+      };
+
+      for (const envId of ROOM_ENVIRONMENT_IDS) {
+        const env = resolveEnvironmentProfile(envId, true);
+        for (const vp of viewports) {
+          const aspect = vp.width / vp.height;
+          const maxTotalInset = vp.height * 0.62;
+          const rawSum = vp.insets.top + vp.insets.bottom;
+          const insetScale = rawSum > maxTotalInset && rawSum > 0 ? maxTotalInset / rawSum : 1;
+          const safeTopPx = vp.insets.top * insetScale;
+          const safeBottomLimitPx = vp.height - vp.insets.bottom * insetScale;
+
+          for (const userScale of [0.88, 1.0, 1.12]) {
+            const framing = computeSafeZoneCameraFraming({
+              bounds: fullBounds,
+              presetKey: 'full-body',
+              envComposition: env.camera,
+              viewportWidth: vp.width,
+              viewportHeight: vp.height,
+              insets: vp.insets,
+              userScale,
+            });
+
+            assert.ok(
+              Number.isFinite(framing.cameraY) &&
+                Number.isFinite(framing.cameraZ) &&
+                Number.isFinite(framing.targetY) &&
+                Number.isFinite(framing.fov),
+              `${char.fileName} ${envId} ${vp.label} scale=${userScale}: non-finite full-body framing`
+            );
+
+            const camera = new THREE.PerspectiveCamera(framing.fov, aspect, 0.08, 40);
+            camera.position.set(0, framing.cameraY, framing.cameraZ);
+            camera.lookAt(0, framing.targetY, 0);
+            camera.updateMatrixWorld(true);
+            camera.updateProjectionMatrix();
+
+            const scaledHeadY = WORLD_FLOOR_Y + normHeight * userScale;
+            const headNdc = new THREE.Vector3(0, scaledHeadY, 0).project(camera);
+            const feetNdc = new THREE.Vector3(0, WORLD_FLOOR_Y, 0).project(camera);
+
+            const headPxY = ((1 - headNdc.y) / 2) * vp.height;
+            const feetPxY = ((1 - feetNdc.y) / 2) * vp.height;
+
+            assert.ok(
+              headPxY >= safeTopPx - 2 && headPxY <= safeBottomLimitPx,
+              `${char.fileName} in ${envId} [${vp.label} s=${userScale}]: head (${headPxY.toFixed(1)}px) intrudes above top safe edge (${safeTopPx.toFixed(1)}px)`
+            );
+            assert.ok(
+              feetPxY <= safeBottomLimitPx + 2 && feetPxY >= safeTopPx,
+              `${char.fileName} in ${envId} [${vp.label} s=${userScale}]: feet (${feetPxY.toFixed(1)}px) intrude below bottom safe edge (${safeBottomLimitPx.toFixed(1)}px)`
+            );
+
+            // Prevent desktop/mobile regression where avatar shrinks tiny or floats above room furniture
+            if (userScale === 1.0 && vp.insets.bottom <= 140 && vp.height >= 640) {
+              const spanRatio = (feetPxY - headPxY) / vp.height;
+              const safeBandFill = spanRatio / Math.max(framing.usableHeightRatio, 0.01);
+              const feetRatio = feetPxY / vp.height;
+              assert.ok(
+                safeBandFill >= 0.85,
+                `${char.fileName} in ${envId} [${vp.label}]: full-body fills only ${(safeBandFill * 100).toFixed(1)}% of safe band (${(spanRatio * 100).toFixed(1)}% of viewport)`
+              );
+              assert.ok(
+                feetRatio >= 0.78,
+                `${char.fileName} in ${envId} [${vp.label}]: feet at ${(feetRatio * 100).toFixed(1)}% float too high above the floor`
+              );
+            }
+          }
+
+          for (const [presetKey, b] of [
+            ['upper-body', upperBounds],
+            ['close-up', closeBounds],
+          ] as const) {
+            const f = computeSafeZoneCameraFraming({
+              bounds: b,
+              presetKey,
+              envComposition: env.camera,
+              viewportWidth: vp.width,
+              viewportHeight: vp.height,
+              insets: vp.insets,
+            });
+            assert.ok(
+              Number.isFinite(f.targetY) &&
+                Number.isFinite(f.cameraY) &&
+                Number.isFinite(f.cameraZ) &&
+                f.cameraZ > 0.25 &&
+                f.fov >= 22 &&
+                f.fov <= 48,
+              `${char.fileName} ${envId} ${vp.label} ${presetKey}: invalid framing values`
+            );
+          }
         }
       }
     }

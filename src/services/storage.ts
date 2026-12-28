@@ -29,6 +29,7 @@ import {
   THEME_MODES,
   UserProfile,
   VOICE_ENGINES,
+  VOICE_SELECTION_MODES,
 } from '../types/companion';
 import { getErrorName, isPlainObject } from '../utils/errors';
 import { isValidProfileImageUrl } from '../utils/profileImage';
@@ -132,6 +133,7 @@ export const DEFAULT_SETTINGS: CompanionSettings = {
   language: 'auto',
   personality: 'calm',
   voiceEngine: 'gemini-native',
+  voiceSelectionMode: 'auto',
   selectedVoice: 'Kore',
   speechRate: 1.0,
   autoSpeakResponse: true,
@@ -332,6 +334,11 @@ function sanitizeSettingsObject(
     language: pickEnum(parsed.language, COMPANION_LANGUAGES, DEFAULT_SETTINGS.language),
     personality: pickEnum(parsed.personality, COMPANION_PERSONALITIES, DEFAULT_SETTINGS.personality),
     voiceEngine: pickEnum(parsed.voiceEngine, VOICE_ENGINES, DEFAULT_SETTINGS.voiceEngine),
+    voiceSelectionMode: pickEnum(
+      parsed.voiceSelectionMode,
+      VOICE_SELECTION_MODES,
+      DEFAULT_SETTINGS.voiceSelectionMode ?? 'auto'
+    ),
     selectedVoice: pickEnum(
       parsed.selectedVoice,
       SUPPORTED_TTS_VOICES,

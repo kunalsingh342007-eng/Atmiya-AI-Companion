@@ -122,6 +122,11 @@ export interface GlbInspectionReport {
   boundingSize: [number, number, number];
 }
 
+export interface StageViewportInsets {
+  top: number;
+  bottom: number;
+}
+
 interface RealisticAvatarProps {
   stageVariant?: 'circle' | 'immersive';
   state: AvatarState;
@@ -150,6 +155,8 @@ interface RealisticAvatarProps {
   onSetExpressionsOpen?: (open: boolean) => void;
   roomEnvironment?: RoomEnvironmentId;
   roomLightingMood?: RoomLightingMood;
+  /** Measured pixel heights of floating top/bottom UI chrome so the avatar centers in the usable visible area. */
+  stageInsets?: StageViewportInsets;
   /** When true, enables interactive OrbitControls (drag/zoom). Disabled on normal Home companion view so the avatar stays anchored in the room. */
   interactiveCamera?: boolean;
   className?: string;
@@ -826,8 +833,8 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
     const fullHalfH = normHeight / 2;
     const relaxedFullHalfW =
       shoulderHalfW !== null
-        ? Math.max(shoulderHalfW * 2.1, 0.48)
-        : (rawSize.x * normScale) / 2;
+        ? Math.max(shoulderHalfW * 1.35, 0.42)
+        : Math.min((rawSize.x * normScale) / 2, 0.48);
 
     const presets: CameraPresetBoundsMap = {
       'close-up': {
@@ -849,15 +856,12 @@ const GlbModelScene: React.FC<GlbModelSceneProps> = React.memo(({
         fov: 32,
       },
       'full-body': {
-        // Shift target slightly below midpoint so shoes clear the floating bottom bar
-        // while preserving balanced headroom and showing the floor contact shadow naturally.
-        targetY: fullCenterY - normHeight * 0.03,
-        cameraYOffset: normHeight * 0.07,
+        // Exact bounding-box center & half-height; CameraRig fits closely into the resting chrome band
+        // so both head and shoes stay prominently grounded on the floor plane across desktop & mobile.
+        targetY: fullCenterY,
+        cameraYOffset: normHeight * 0.04,
         halfW: relaxedFullHalfW,
-        halfH:
-          fullHalfH *
-          Math.max(characterConfig.cameraFraming.fullBodyPadding / 1.06, 1.0) *
-          1.22,
+        halfH: fullHalfH * Math.max(characterConfig.cameraFraming.fullBodyPadding / 1.06, 1.0),
         halfD: (rawSize.z * normScale) / 2,
         fov: 35,
       },
@@ -1343,6 +1347,127 @@ const WebGLContextLifecycle: React.FC<{
   return null;
 };
 
+const DEFAULT_STAGE_INSETS: StageViewportInsets = { top: 0, bottom: 0 };
+
+/**
+ * Pure camera-fit helper shared by CameraRig and automated framing tests.
+ * Fits the avatar bounds inside the usable pixel rectangle between floating top/bottom chrome
+ * while preserving natural proportions and standing eye-level perspective.
+ */
+export function computeSafeZoneCameraFraming(params: {
+  bounds: CameraFramingBounds;
+  presetKey: CameraPreset;
+  envComposition: EnvironmentProfile['camera'];
+  viewportWidth: number;
+  viewportHeight: number;
+  insets?: StageViewportInsets;
+  userScale?: number;
+}): {
+  targetY: number;
+  cameraY: number;
+  cameraZ: number;
+  fov: number;
+  usableHeightRatio: number;
+  centerNdcY: number;
+} {
+  const {
+    bounds,
+    presetKey,
+    envComposition,
+    viewportWidth,
+    viewportHeight,
+    insets = DEFAULT_STAGE_INSETS,
+    userScale = 1,
+  } = params;
+
+  const safeW = Math.max(viewportWidth, 1);
+  const safeH = Math.max(viewportHeight, 1);
+  const aspect = safeW / safeH;
+
+  // Clamp measured insets so degenerate tiny heights never invert or crush the usable band
+  const maxTotalInset = safeH * 0.62;
+  const rawTop = Math.max(0, insets.top);
+  const rawBottom = Math.max(0, insets.bottom);
+  const rawSum = rawTop + rawBottom;
+  const insetScale = rawSum > maxTotalInset && rawSum > 0 ? maxTotalInset / rawSum : 1;
+  const topPx = rawTop * insetScale;
+  const bottomPx = rawBottom * insetScale;
+
+  const usableH = Math.max(safeH - topPx - bottomPx, safeH * 0.38);
+  const usableHeightRatio = usableH / safeH;
+
+  const effectiveFov = Math.min(48, Math.max(22, bounds.fov + envComposition.fovOffset));
+  const tanHalfV = Math.tan(THREE.MathUtils.degToRad(effectiveFov / 2));
+  const tanHalfH = tanHalfV * Math.max(aspect, 0.25);
+
+  if (presetKey === 'full-body') {
+    // Full-body grounding: anchor feet close to the resting floor line right above bottom controls,
+    // keep crisp headroom under the top header, and avoid pushing the camera back by full hair depth
+    // (which made the desktop avatar look tiny and hovering above room furniture).
+    const topReserve = Math.min(18, usableH * 0.03);
+    const bottomReserve = Math.min(4, usableH * 0.008);
+    const bandTop = topPx + topReserve;
+    const bandBottom = Math.max(bandTop + safeH * 0.32, safeH - bottomPx - bottomReserve);
+    const bandH = bandBottom - bandTop;
+    const bandCenterY = (bandTop + bandBottom) / 2;
+    const centerNdcY = 1 - (2 * bandCenterY) / safeH;
+    const floorNdcY = 1 - (2 * bandBottom) / safeH;
+
+    const scaleBoost = Math.max(userScale, 1.0);
+    // Keep room composition multiplier subtle so full-body never shrinks into a distant figure
+    const roomScale = Math.min(Math.max(envComposition.distanceScale, 0.98), 1.04);
+    const effectiveScale = roomScale * scaleBoost;
+    const scaledHalfH = bounds.halfH * scaleBoost;
+    const feetY = bounds.targetY - bounds.halfH;
+    const scaledCenterY = feetY + scaledHalfH;
+    const depthAllowance = bounds.halfD * 0.28;
+
+    const distV = (bounds.halfH * effectiveScale * (safeH / Math.max(bandH, 1))) / Math.max(tanHalfV, 0.001);
+    const distH = (bounds.halfW * 1.04 * effectiveScale) / Math.max(tanHalfH, 0.001);
+    const cameraZ = Math.max(distV, distH) + depthAllowance;
+
+    const visibleHalfH = Math.max(cameraZ - depthAllowance, 0.1) * tanHalfV;
+    // When narrow portrait viewports constrain by width, keep feet planted on the floor line instead of floating
+    const targetY =
+      distH > distV
+        ? feetY - floorNdcY * visibleHalfH + envComposition.targetYOffset
+        : scaledCenterY + envComposition.targetYOffset - centerNdcY * visibleHalfH;
+
+    return {
+      targetY,
+      cameraY: targetY + bounds.cameraYOffset,
+      cameraZ,
+      fov: effectiveFov,
+      usableHeightRatio,
+      centerNdcY,
+    };
+  }
+
+  // Close-up and upper-body keep gentle offset so face stays comfortably clear of top chrome
+  const centerNdcY = (bottomPx - topPx) / safeH;
+  const padding = 1.08 * envComposition.distanceScale;
+  const heightRatioForFit = THREE.MathUtils.lerp(1.0, usableHeightRatio, 0.45);
+  const centerShiftFactor = presetKey === 'upper-body' ? 0.55 : 0.3;
+
+  const effectiveHalfH = bounds.halfH / Math.max(heightRatioForFit, 0.38);
+  const distV = (effectiveHalfH * padding) / Math.max(tanHalfV, 0.001);
+  const distH = (bounds.halfW * padding) / Math.max(tanHalfH, 0.001);
+  const cameraZ = Math.max(distV, distH) + bounds.halfD;
+
+  const visibleHalfH = Math.max(cameraZ - bounds.halfD, 0.1) * tanHalfV;
+  const shiftedTargetY =
+    bounds.targetY + envComposition.targetYOffset - centerNdcY * centerShiftFactor * visibleHalfH;
+
+  return {
+    targetY: shiftedTargetY,
+    cameraY: shiftedTargetY + bounds.cameraYOffset,
+    cameraZ,
+    fov: effectiveFov,
+    usableHeightRatio,
+    centerNdcY,
+  };
+}
+
 const CameraRig: React.FC<{
   bounds: CameraFramingBounds;
   presetKey: CameraPreset;
@@ -1351,158 +1476,199 @@ const CameraRig: React.FC<{
   resetTrigger: number;
   enableDamping: boolean;
   interactiveCamera: boolean;
+  stageInsets?: StageViewportInsets;
   userScale?: number;
-}> = React.memo(({ bounds, presetKey, envComposition, envKey, resetTrigger, enableDamping, interactiveCamera, userScale = 1 }) => {
-  const { camera, size, invalidate } = useThree();
-  const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const isTransitioningRef = useRef(false);
-  const hasMountedRef = useRef(false);
-  const lastPresetRef = useRef<CameraPreset>(presetKey);
-  const lastEnvKeyRef = useRef<string>(envKey);
-  const lastResetRef = useRef<number>(resetTrigger);
-
-  const framing = useMemo(() => {
-    const aspect = size.width / Math.max(size.height, 1);
-    const effectiveFov = Math.min(48, Math.max(22, bounds.fov + envComposition.fovOffset));
-    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(effectiveFov / 2));
-    const tanHalfH = tanHalfV * Math.max(aspect, 0.25);
-    const scaleBoost = presetKey === 'full-body' ? Math.max(userScale, 1.0) : 1.0;
-    const padding = 1.06 * envComposition.distanceScale * scaleBoost;
-
-    const distV = (bounds.halfH * padding) / Math.max(tanHalfV, 0.001);
-    const distH = (bounds.halfW * padding) / Math.max(tanHalfH, 0.001);
-    const cameraZ = Math.max(distV, distH) + bounds.halfD;
-    const targetY = bounds.targetY + envComposition.targetYOffset;
-
-    return {
-      targetY,
-      cameraY: targetY + bounds.cameraYOffset,
-      cameraZ,
-      fov: effectiveFov,
-    };
-  }, [bounds, envComposition, size.width, size.height, presetKey, userScale]);
-
-  useEffect(() => {
-    const persp = camera as THREE.PerspectiveCamera;
-    const isIntentionalChange =
-      hasMountedRef.current &&
-      (lastPresetRef.current !== presetKey ||
-        lastEnvKeyRef.current !== envKey ||
-        lastResetRef.current !== resetTrigger);
-
-    lastPresetRef.current = presetKey;
-    lastEnvKeyRef.current = envKey;
-    lastResetRef.current = resetTrigger;
-
-    if (!isIntentionalChange || !enableDamping) {
-      hasMountedRef.current = true;
-      isTransitioningRef.current = false;
-      if (Math.abs(persp.fov - framing.fov) > 0.01) {
-        persp.fov = framing.fov;
-        persp.updateProjectionMatrix();
-      }
-      camera.position.set(0, framing.cameraY, framing.cameraZ);
-      camera.lookAt(0, framing.targetY, 0);
-      if (controlsRef.current) {
-        controlsRef.current.target.set(0, framing.targetY, 0);
-        controlsRef.current.update();
-      }
-      invalidate();
-      return;
-    }
-
-    isTransitioningRef.current = true;
-    invalidate();
-  }, [
-    camera,
-    framing.targetY,
-    framing.cameraY,
-    framing.cameraZ,
-    framing.fov,
+}> = React.memo(
+  ({
+    bounds,
     presetKey,
+    envComposition,
     envKey,
     resetTrigger,
     enableDamping,
-    invalidate,
-  ]);
+    interactiveCamera,
+    stageInsets = DEFAULT_STAGE_INSETS,
+    userScale = 1,
+  }) => {
+    const { camera, size, invalidate } = useThree();
+    const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
+    const isTransitioningRef = useRef(false);
+    const hasMountedRef = useRef(false);
+    const lastPresetRef = useRef<CameraPreset>(presetKey);
+    const lastEnvKeyRef = useRef<string>(envKey);
+    const lastResetRef = useRef<number>(resetTrigger);
+    const lastInsetKeyRef = useRef<string>(
+      `${Math.round(stageInsets.top)}:${Math.round(stageInsets.bottom)}`
+    );
+    const currentLookTargetYRef = useRef<number>(bounds.targetY);
 
-  useFrame((_, rawDelta) => {
-    if (!isTransitioningRef.current) return;
-    const delta = Math.min(rawDelta, 0.1);
-    const persp = camera as THREE.PerspectiveCamera;
-    const lambda = 9;
+    const framing = useMemo(
+      () =>
+        computeSafeZoneCameraFraming({
+          bounds,
+          presetKey,
+          envComposition,
+          viewportWidth: size.width,
+          viewportHeight: size.height,
+          insets: stageInsets,
+          userScale,
+        }),
+      [
+        bounds,
+        presetKey,
+        envComposition,
+        size.width,
+        size.height,
+        stageInsets.top,
+        stageInsets.bottom,
+        userScale,
+      ]
+    );
 
-    camera.position.x = THREE.MathUtils.damp(camera.position.x, 0, lambda, delta);
-    camera.position.y = THREE.MathUtils.damp(camera.position.y, framing.cameraY, lambda, delta);
-    camera.position.z = THREE.MathUtils.damp(camera.position.z, framing.cameraZ, lambda, delta);
+    useEffect(() => {
+      const persp = camera as THREE.PerspectiveCamera;
+      const nextInsetKey = `${Math.round(stageInsets.top)}:${Math.round(stageInsets.bottom)}`;
+      const isIntentionalChange =
+        hasMountedRef.current &&
+        (lastPresetRef.current !== presetKey ||
+          lastEnvKeyRef.current !== envKey ||
+          lastResetRef.current !== resetTrigger ||
+          lastInsetKeyRef.current !== nextInsetKey);
 
-    if (Math.abs(persp.fov - framing.fov) > 0.02) {
-      persp.fov = THREE.MathUtils.damp(persp.fov, framing.fov, lambda, delta);
-      persp.updateProjectionMatrix();
-    }
+      lastPresetRef.current = presetKey;
+      lastEnvKeyRef.current = envKey;
+      lastResetRef.current = resetTrigger;
+      lastInsetKeyRef.current = nextInsetKey;
 
-    if (controlsRef.current) {
-      controlsRef.current.target.x = THREE.MathUtils.damp(controlsRef.current.target.x, 0, lambda, delta);
-      controlsRef.current.target.y = THREE.MathUtils.damp(
-        controlsRef.current.target.y,
+      if (!isIntentionalChange || !enableDamping) {
+        hasMountedRef.current = true;
+        isTransitioningRef.current = false;
+        currentLookTargetYRef.current = framing.targetY;
+        if (Math.abs(persp.fov - framing.fov) > 0.01) {
+          persp.fov = framing.fov;
+          persp.updateProjectionMatrix();
+        }
+        camera.position.set(0, framing.cameraY, framing.cameraZ);
+        camera.lookAt(0, framing.targetY, 0);
+        if (controlsRef.current) {
+          controlsRef.current.target.set(0, framing.targetY, 0);
+          controlsRef.current.update();
+        }
+        invalidate();
+        return;
+      }
+
+      isTransitioningRef.current = true;
+      invalidate();
+    }, [
+      camera,
+      framing.targetY,
+      framing.cameraY,
+      framing.cameraZ,
+      framing.fov,
+      presetKey,
+      envKey,
+      resetTrigger,
+      stageInsets.top,
+      stageInsets.bottom,
+      enableDamping,
+      invalidate,
+    ]);
+
+    useFrame((_, rawDelta) => {
+      if (!isTransitioningRef.current) return;
+      const delta = Math.min(rawDelta, 0.1);
+      const persp = camera as THREE.PerspectiveCamera;
+      const lambda = 9;
+
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, 0, lambda, delta);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, framing.cameraY, lambda, delta);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, framing.cameraZ, lambda, delta);
+
+      if (Math.abs(persp.fov - framing.fov) > 0.02) {
+        persp.fov = THREE.MathUtils.damp(persp.fov, framing.fov, lambda, delta);
+        persp.updateProjectionMatrix();
+      }
+
+      currentLookTargetYRef.current = THREE.MathUtils.damp(
+        currentLookTargetYRef.current,
         framing.targetY,
         lambda,
         delta
       );
-      controlsRef.current.target.z = THREE.MathUtils.damp(controlsRef.current.target.z, 0, lambda, delta);
-      controlsRef.current.update();
-    }
 
-    const posErr =
-      Math.abs(camera.position.x) +
-      Math.abs(camera.position.y - framing.cameraY) +
-      Math.abs(camera.position.z - framing.cameraZ);
-    const targetErr = controlsRef.current
-      ? Math.abs(controlsRef.current.target.y - framing.targetY)
-      : 0;
-
-    if (posErr < 0.003 && targetErr < 0.003) {
-      camera.position.set(0, framing.cameraY, framing.cameraZ);
-      if (Math.abs(persp.fov - framing.fov) > 0.001) {
-        persp.fov = framing.fov;
-        persp.updateProjectionMatrix();
-      }
       if (controlsRef.current) {
-        controlsRef.current.target.set(0, framing.targetY, 0);
+        controlsRef.current.target.x = THREE.MathUtils.damp(
+          controlsRef.current.target.x,
+          0,
+          lambda,
+          delta
+        );
+        controlsRef.current.target.y = currentLookTargetYRef.current;
+        controlsRef.current.target.z = THREE.MathUtils.damp(
+          controlsRef.current.target.z,
+          0,
+          lambda,
+          delta
+        );
         controlsRef.current.update();
+      } else {
+        // Keep camera looking cleanly at damped target even when OrbitControls is unmounted
+        camera.lookAt(0, currentLookTargetYRef.current, 0);
       }
-      isTransitioningRef.current = false;
-    } else {
-      invalidate();
-    }
-  });
 
-  // Only mount OrbitControls when explicitly opted in (e.g., Studio inspection view).
-  // Normal Home companion view keeps the camera anchored so dragging/scrolling never moves the avatar.
-  if (!interactiveCamera) {
-    return null;
-  }
+      const posErr =
+        Math.abs(camera.position.x) +
+        Math.abs(camera.position.y - framing.cameraY) +
+        Math.abs(camera.position.z - framing.cameraZ);
+      const targetErr = Math.abs(currentLookTargetYRef.current - framing.targetY);
 
-  return (
-    <OrbitControls
-      ref={controlsRef}
-      target={[0, framing.targetY, 0]}
-      enableDamping={enableDamping}
-      dampingFactor={0.07}
-      enablePan={false}
-      enableZoom={true}
-      onStart={() => {
+      if (posErr < 0.003 && targetErr < 0.003) {
+        currentLookTargetYRef.current = framing.targetY;
+        camera.position.set(0, framing.cameraY, framing.cameraZ);
+        if (Math.abs(persp.fov - framing.fov) > 0.001) {
+          persp.fov = framing.fov;
+          persp.updateProjectionMatrix();
+        }
+        if (controlsRef.current) {
+          controlsRef.current.target.set(0, framing.targetY, 0);
+          controlsRef.current.update();
+        } else {
+          camera.lookAt(0, framing.targetY, 0);
+        }
         isTransitioningRef.current = false;
-      }}
-      minDistance={Math.max(0.46, framing.cameraZ * 0.42)}
-      maxDistance={Math.max(5.5, framing.cameraZ * 2.4)}
-      minPolarAngle={Math.PI * 0.28}
-      maxPolarAngle={Math.PI * 0.68}
-      minAzimuthAngle={-Math.PI * 0.35}
-      maxAzimuthAngle={Math.PI * 0.35}
-    />
-  );
-});
+      } else {
+        invalidate();
+      }
+    });
+
+    // Only mount OrbitControls when explicitly opted in (e.g., Wardrobe studio preview).
+    // Normal Home companion view keeps the camera anchored so dragging/scrolling never moves the avatar.
+    if (!interactiveCamera) {
+      return null;
+    }
+
+    return (
+      <OrbitControls
+        ref={controlsRef}
+        target={[0, framing.targetY, 0]}
+        enableDamping={enableDamping}
+        dampingFactor={0.07}
+        enablePan={false}
+        enableZoom={true}
+        onStart={() => {
+          isTransitioningRef.current = false;
+        }}
+        minDistance={Math.max(0.46, framing.cameraZ * 0.42)}
+        maxDistance={Math.max(5.5, framing.cameraZ * 2.4)}
+        minPolarAngle={Math.PI * 0.28}
+        maxPolarAngle={Math.PI * 0.68}
+        minAzimuthAngle={-Math.PI * 0.35}
+        maxAzimuthAngle={Math.PI * 0.35}
+      />
+    );
+  }
+);
 
 CameraRig.displayName = 'CameraRig';
 
@@ -2002,6 +2168,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
   onSetExpressionsOpen,
   roomEnvironment = 'sunlit-study',
   roomLightingMood,
+  stageInsets,
   interactiveCamera = false,
   className = '',
 }) => {
@@ -2622,12 +2789,19 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                   : activeCharacter.materialTuning.exposureLight;
                 const charExposureScale = charExp / Math.max(baseCharExp, 0.5);
 
+                const initialCam =
+                  cameraPreset === 'full-body'
+                    ? { fov: 35, near: 0.08, far: 40, position: [0, 0.11, 3.6] as [number, number, number] }
+                    : cameraPreset === 'upper-body'
+                    ? { fov: 32, near: 0.08, far: 40, position: [0, 0.58, 2.25] as [number, number, number] }
+                    : { fov: 28, near: 0.08, far: 40, position: [0, 0.722, 1.72] as [number, number, number] };
+
                 return (
                   <Canvas
                     frameloop={pauseContinuousLoop ? 'demand' : 'always'}
                     dpr={isSoftwareGl ? 1 : [1, 2]}
                     shadows={!isSoftwareGl}
-                    camera={{ fov: 28, near: 0.08, far: 40, position: [0, 0.722, 1.72] }}
+                    camera={initialCam}
                     gl={{
                       alpha: isImmersive,
                       antialias: !isSoftwareGl,
@@ -2691,6 +2865,7 @@ export const RealisticAvatar: React.FC<RealisticAvatarProps> = React.memo(({
                       resetTrigger={resetCameraTrigger}
                       enableDamping={!isSoftwareGl}
                       interactiveCamera={interactiveCamera}
+                      stageInsets={stageInsets}
                       userScale={activeOutfitTints?.scale ?? 1}
                     />
                   </Canvas>

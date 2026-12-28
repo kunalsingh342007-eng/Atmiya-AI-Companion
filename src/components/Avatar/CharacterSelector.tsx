@@ -323,6 +323,11 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--text-secondary)]">
+            <span>
+              Voice: {focusedCharacter.voiceProfile.geminiVoiceByLanguage.auto} (
+              {focusedCharacter.voiceProfile.preference === 'masculine' ? 'Masculine' : 'Feminine'})
+            </span>
+            <span aria-hidden="true">·</span>
             <span>Blink: {blinkSupported ? 'Yes' : 'Unavailable'}</span>
             <span aria-hidden="true">·</span>
             <span>Lip-sync: {lipSyncSupported ? 'Yes' : 'Unavailable'}</span>

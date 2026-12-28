@@ -16,7 +16,7 @@ import {
 } from './types/companion';
 import { DEFAULT_ROOM_CONFIG, storage } from './services/storage';
 import { api, isApiError } from './services/api';
-import { speechService } from './services/speech';
+import { type BrowserVoiceSelectionOptions, speechService } from './services/speech';
 import { playGameSound } from './services/gameAudio';
 import { getErrorMessage, getErrorName } from './utils/errors';
 import { voiceDiagnostics } from './utils/voiceDiagnostics';
@@ -47,7 +47,10 @@ import type { GlbInspectionReport } from './components/Avatar/RealisticAvatar';
 import {
   AvatarCharacterId,
   CharacterMotionSettings,
+  getCharacterVoicePreviewText,
+  getCharacterVoiceProfile,
   resolveCharacterOrFallback,
+  resolveCharacterVoice,
   sanitizeCharacterMotionSettings,
 } from './components/Avatar/characterRegistry';
 import { ConversationSidebar } from './components/Sidebar/ConversationSidebar';
@@ -152,8 +155,50 @@ export default function App() {
   const activeAbortRef = useRef<AbortController | null>(null);
   const lastFailedMessageRef = useRef<string | null>(null);
   const ttsQuotaNotifiedRef = useRef<boolean>(false);
+  /** Bounded in-memory WAV cache keyed strictly by character+voice+language+text so voices never collide. */
+  const ttsWavCacheRef = useRef<Map<string, string>>(new Map());
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);
 
   const isSoundEnabled = settings.voiceEngine !== 'none' && settings.autoSpeakResponse;
+
+  const activeCharacter = useMemo(
+    () =>
+      resolveCharacterOrFallback(
+        settings.avatarConfig.selectedCharacterId,
+        settings.avatarConfig.glbModelPath
+      ),
+    [settings.avatarConfig.selectedCharacterId, settings.avatarConfig.glbModelPath]
+  );
+
+  const resolvedVoice = useMemo(
+    () =>
+      resolveCharacterVoice({
+        characterId: activeCharacter.id,
+        fallbackModelPath: settings.avatarConfig.glbModelPath,
+        language: settings.language,
+        voiceSelectionMode: settings.voiceSelectionMode ?? 'auto',
+        manualVoice: settings.selectedVoice,
+        availableVoices: systemStatus.supportedVoices,
+      }),
+    [
+      activeCharacter.id,
+      settings.avatarConfig.glbModelPath,
+      settings.language,
+      settings.voiceSelectionMode,
+      settings.selectedVoice,
+      systemStatus.supportedVoices,
+    ]
+  );
+
+  const browserVoiceOptions: BrowserVoiceSelectionOptions = useMemo(
+    () => ({
+      genderPreference: resolvedVoice.voicePreference,
+      preferredVoiceNames: activeCharacter.voiceProfile.browserTts.preferredVoiceNames,
+      pitch: activeCharacter.voiceProfile.browserTts.pitch,
+      rateMultiplier: activeCharacter.voiceProfile.browserTts.rateMultiplier,
+    }),
+    [resolvedVoice.voicePreference, activeCharacter]
+  );
 
   const lastSpeechEndAtRef = useRef<number | undefined>(undefined);
 
@@ -204,6 +249,7 @@ export default function App() {
     isProcessingRef.current = false;
     setIsThinking(false);
     setActiveReplayMessageId(null);
+    setIsPreviewingVoice(false);
   }, [cancelPendingGreetingAudio]);
 
   // 1. Initial Load
@@ -704,7 +750,11 @@ export default function App() {
 
     const trimmedUser = (profile.displayName || settings.userName || '').trim();
     const greetingLine = trimmedUser
-      ? `Hi ${trimmedUser}! Welcome back! How can I help you today?`
+      ? settings.language === 'hi'
+        ? `नमस्ते ${trimmedUser}! वापस आने पर स्वागत है। बताइए, आज कैसे मदद करूँ?`
+        : `Hi ${trimmedUser}! Welcome back! How can I help you today?`
+      : settings.language === 'hi'
+      ? 'नमस्ते! वापस आने पर स्वागत है। बताइए, आज कैसे मदद करूँ?'
       : 'Hi! Welcome back! How can I help you today?';
     const greetingSpeechRate = settings.speechRate;
     const greetingLang = settings.language === 'hi' ? 'hi-IN' : 'en-IN';
@@ -782,11 +832,13 @@ export default function App() {
                         setIsSpeaking(false);
                         ctrl.finishAppOpenSpeech();
                       },
-                    }
+                    },
+                    browserVoiceOptions
                   );
                 });
               },
-            }
+            },
+            browserVoiceOptions
           );
 
           // If autoplay was blocked cleanly, ensure visual greeting still holds & settles back to idle
@@ -813,6 +865,7 @@ export default function App() {
     settings.autoSpeakResponse,
     settings.language,
     settings.speechRate,
+    browserVoiceOptions,
     cancelPendingGreetingAudio,
   ]);
 
@@ -884,7 +937,8 @@ export default function App() {
             requestId: speechReqId,
           });
           setIsSpeaking(true);
-        }
+        },
+        browserVoiceOptions
       );
     } else {
       ctrl?.dispatch({
@@ -912,6 +966,11 @@ export default function App() {
   const speakReplyWithGeminiFallback = async (params: {
     text: string;
     voice: string;
+    style?: string;
+    characterId?: string;
+    voiceSelectionMode?: 'auto' | 'manual';
+    cacheKeyPrefix?: string;
+    browserOpts?: BrowserVoiceSelectionOptions;
     language: CompanionSettings['language'];
     speechRate: number;
     voiceEngine: CompanionSettings['voiceEngine'];
@@ -924,6 +983,11 @@ export default function App() {
     const {
       text,
       voice,
+      style,
+      characterId,
+      voiceSelectionMode,
+      cacheKeyPrefix,
+      browserOpts,
       language,
       speechRate,
       voiceEngine,
@@ -934,12 +998,64 @@ export default function App() {
       onFinish,
     } = params;
 
+    const effectiveBrowserOpts = browserOpts ?? browserVoiceOptions;
+    const cacheKey = `${cacheKeyPrefix || `${characterId || activeCharacter.id}|${voice}|${language}`}|${text}`;
+
+    if (voiceEngine === 'gemini-native') {
+      // Reuse cached WAV strictly scoped to matching character, voice, language, and text
+      const cachedWav = ttsWavCacheRef.current.get(cacheKey);
+      if (cachedWav) {
+        if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'firstAudioChunkAt');
+        await speechService.playWavAudio(
+          cachedWav,
+          () => {
+            if (diagTurnId) {
+              voiceDiagnostics.mark(diagTurnId, 'playbackEndAt');
+              voiceDiagnostics.setMode(diagTurnId, 'gemini-wav', 1);
+            }
+            onFinish();
+          },
+          () => {
+            if (turnEpochRef.current !== myEpoch) return;
+            if (diagTurnId) voiceDiagnostics.setMode(diagTurnId, 'browser-tts');
+            speechService.speakWithBrowserTTS(
+              text,
+              language,
+              speechRate,
+              () => {
+                if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackEndAt');
+                onFinish();
+              },
+              () => {
+                if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
+                onPlaybackStart();
+              },
+              effectiveBrowserOpts
+            );
+          },
+          {
+            text,
+            lang: language,
+            rate: speechRate,
+            onStart: () => {
+              if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
+              onPlaybackStart();
+            },
+          }
+        );
+        return;
+      }
+    }
+
     if (voiceEngine === 'gemini-native' && !api.isTtsInCooldown()) {
       if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'ttsRequestStartAt');
 
       // 1. Try progressive streaming PCM chunks (/api/tts/stream -> playPcmStream) for lowest first-audio latency
       try {
-        const chunkStream = await api.streamTTS({ text, voice }, abortController.signal);
+        const chunkStream = await api.streamTTS(
+          { text, voice, style, characterId, language, voiceSelectionMode },
+          abortController.signal
+        );
         if (turnEpochRef.current !== myEpoch || abortController.signal.aborted) return;
 
         let streamError: unknown = null;
@@ -1012,7 +1128,8 @@ export default function App() {
             () => {
               if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
               onPlaybackStart();
-            }
+            },
+            effectiveBrowserOpts
           );
           return;
         }
@@ -1021,11 +1138,21 @@ export default function App() {
 
       // 2. Fallback cleanly to unary WAV endpoint (/api/tts -> playWavAudio)
       try {
-        const ttsRes = await api.generateTTS({ text, voice }, abortController.signal);
+        const ttsRes = await api.generateTTS(
+          { text, voice, style, characterId, language, voiceSelectionMode },
+          abortController.signal
+        );
         if (turnEpochRef.current !== myEpoch || abortController.signal.aborted) return;
         if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'firstAudioChunkAt');
 
         if (ttsRes.audioBase64) {
+          const cache = ttsWavCacheRef.current;
+          if (cache.size >= 20) {
+            const oldestKey = cache.keys().next().value;
+            if (oldestKey) cache.delete(oldestKey);
+          }
+          cache.set(cacheKey, ttsRes.audioBase64);
+
           await speechService.playWavAudio(
             ttsRes.audioBase64,
             () => {
@@ -1049,7 +1176,8 @@ export default function App() {
                 () => {
                   if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
                   onPlaybackStart();
-                }
+                },
+                effectiveBrowserOpts
               );
             },
             {
@@ -1096,7 +1224,8 @@ export default function App() {
       () => {
         if (diagTurnId) voiceDiagnostics.mark(diagTurnId, 'playbackStartAt');
         onPlaybackStart();
-      }
+      },
+      effectiveBrowserOpts
     );
   };
 
@@ -1171,6 +1300,7 @@ export default function App() {
           personality: settings.personality,
           language: settings.language,
           userName: settings.userName,
+          characterId: resolvedVoice.characterId,
         },
         abortController.signal
       );
@@ -1269,7 +1399,12 @@ export default function App() {
 
         await speakReplyWithGeminiFallback({
           text: replyText,
-          voice: settings.selectedVoice || 'Kore',
+          voice: resolvedVoice.geminiVoice,
+          style: resolvedVoice.ttsStyle,
+          characterId: resolvedVoice.characterId,
+          voiceSelectionMode: resolvedVoice.voiceMode,
+          cacheKeyPrefix: resolvedVoice.cacheKeyPrefix,
+          browserOpts: browserVoiceOptions,
           language: settings.language,
           speechRate: settings.speechRate,
           voiceEngine: settings.voiceEngine,
@@ -1418,7 +1553,12 @@ export default function App() {
       try {
         await speakReplyWithGeminiFallback({
           text: cleanText,
-          voice: settings.selectedVoice || 'Kore',
+          voice: resolvedVoice.geminiVoice,
+          style: resolvedVoice.ttsStyle,
+          characterId: resolvedVoice.characterId,
+          voiceSelectionMode: resolvedVoice.voiceMode,
+          cacheKeyPrefix: resolvedVoice.cacheKeyPrefix,
+          browserOpts: browserVoiceOptions,
           language: settings.language,
           speechRate: settings.speechRate,
           voiceEngine: settings.voiceEngine,
@@ -1436,9 +1576,10 @@ export default function App() {
     },
     [
       activeReplayMessageId,
+      browserVoiceOptions,
       cancelActiveTurn,
+      resolvedVoice,
       settings.language,
-      settings.selectedVoice,
       settings.speechRate,
       settings.voiceEngine,
       showFirstTimeHint,
@@ -1653,6 +1794,20 @@ export default function App() {
   };
 
   const handleApplyWardrobe = (newAvatar: AvatarAppearanceConfig, newRoom: RoomConfig) => {
+    const prevCharId = resolveCharacterOrFallback(
+      settings.avatarConfig.selectedCharacterId,
+      settings.avatarConfig.glbModelPath
+    ).id;
+    const nextCharId = resolveCharacterOrFallback(
+      newAvatar.selectedCharacterId,
+      newAvatar.glbModelPath
+    ).id;
+    if (prevCharId !== nextCharId) {
+      cancelActiveTurn();
+      speechService.stopSpeaking();
+      setIsSpeaking(false);
+      animControllerRef.current?.returnToIdle();
+    }
     const updated: CompanionSettings = {
       ...settings,
       avatarConfig: newAvatar,
@@ -1672,6 +1827,11 @@ export default function App() {
   const handleSelectCharacter = useCallback(
     (characterId: AvatarCharacterId) => {
       const target = resolveCharacterOrFallback(characterId);
+      // Cancel any ongoing/in-flight playback immediately so the old voice never plays under the new character
+      cancelActiveTurn();
+      speechService.stopSpeaking();
+      setIsSpeaking(false);
+      animControllerRef.current?.returnToIdle();
       setSettings((prev) => {
         const nextAvatar: AvatarAppearanceConfig = {
           ...prev.avatarConfig,
@@ -1692,7 +1852,83 @@ export default function App() {
       setResetCameraNonce((n) => n + 1);
       showToast(`Switched to ${target.name}`);
     },
-    []
+    [cancelActiveTurn]
+  );
+
+  const handlePreviewVoice = useCallback(
+    async (previewDraft: CompanionSettings) => {
+      if (isPreviewingVoice) {
+        cancelActiveTurn();
+        speechService.stopSpeaking();
+        setIsSpeaking(false);
+        setIsPreviewingVoice(false);
+        animControllerRef.current?.returnToIdle();
+        return;
+      }
+
+      cancelActiveTurn();
+      const myEpoch = turnEpochRef.current;
+      const abortController = new AbortController();
+      activeAbortRef.current = abortController;
+      setIsPreviewingVoice(true);
+
+      const previewChar = resolveCharacterOrFallback(
+        previewDraft.avatarConfig.selectedCharacterId,
+        previewDraft.avatarConfig.glbModelPath
+      );
+      const previewVoice = resolveCharacterVoice({
+        characterId: previewChar.id,
+        fallbackModelPath: previewDraft.avatarConfig.glbModelPath,
+        language: previewDraft.language,
+        voiceSelectionMode: previewDraft.voiceSelectionMode ?? 'auto',
+        manualVoice: previewDraft.selectedVoice,
+        availableVoices: systemStatus.supportedVoices,
+      });
+      const previewProfile = getCharacterVoiceProfile(previewChar.id);
+      const previewBrowserOpts: BrowserVoiceSelectionOptions = {
+        genderPreference: previewVoice.voicePreference,
+        preferredVoiceNames: previewProfile.browserTts.preferredVoiceNames,
+        pitch: previewProfile.browserTts.pitch,
+        rateMultiplier: previewProfile.browserTts.rateMultiplier,
+      };
+      const sampleText = getCharacterVoicePreviewText(previewChar.id, previewDraft.language);
+      const previewEngine =
+        previewDraft.voiceEngine === 'none' ? 'gemini-native' : previewDraft.voiceEngine;
+
+      try {
+        await speakReplyWithGeminiFallback({
+          text: sampleText,
+          voice: previewVoice.geminiVoice,
+          style: previewVoice.ttsStyle,
+          characterId: previewChar.id,
+          voiceSelectionMode: previewVoice.voiceMode,
+          cacheKeyPrefix: previewVoice.cacheKeyPrefix,
+          browserOpts: previewBrowserOpts,
+          language: previewDraft.language,
+          speechRate: previewDraft.speechRate,
+          voiceEngine: previewEngine,
+          myEpoch,
+          abortController,
+          onPlaybackStart: () => {
+            if (turnEpochRef.current !== myEpoch) return;
+            setIsSpeaking(true);
+          },
+          onFinish: () => {
+            if (turnEpochRef.current !== myEpoch) return;
+            setIsSpeaking(false);
+            setIsPreviewingVoice(false);
+          },
+        });
+      } finally {
+        if (activeAbortRef.current === abortController) {
+          activeAbortRef.current = null;
+        }
+        if (turnEpochRef.current === myEpoch && !speechService.getIsSpeaking()) {
+          setIsPreviewingVoice(false);
+        }
+      }
+    },
+    [cancelActiveTurn, isPreviewingVoice, systemStatus.supportedVoices]
   );
 
   const handleUpdateCharacterMotionSettings = useCallback(
@@ -2029,6 +2265,8 @@ export default function App() {
           onNavigatePlay={() => handleSelectTab('play')}
           requestedSection={settingsNavRequest}
           onDirtyStateChange={setHasUnsavedSettingsTab}
+          isPreviewingVoice={isPreviewingVoice}
+          onPreviewVoice={handlePreviewVoice}
         />
       )}
 

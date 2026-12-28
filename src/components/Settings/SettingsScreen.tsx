@@ -19,6 +19,11 @@ import { WardrobeScreen } from '../Wardrobe/WardrobeScreen';
 import type { GlbInspectionReport } from '../Avatar/RealisticAvatar';
 import { BlurFade } from '../Motion/CompanionMotion';
 import {
+  GEMINI_VOICE_CATALOG,
+  getGeminiVoiceMetadata,
+  resolveCharacterVoice,
+} from '../Avatar/characterRegistry';
+import {
   AlertTriangle,
   ArrowRight,
   Check,
@@ -29,10 +34,12 @@ import {
   Mic,
   Moon,
   Palette,
+  Play,
   RotateCcw,
   ShieldCheck,
   Smile,
   Sparkles,
+  Square,
   Sun,
   Trash2,
   Upload,
@@ -72,6 +79,8 @@ interface SettingsScreenProps {
     nonce: number;
   } | null;
   onDirtyStateChange?: (dirty: boolean) => void;
+  isPreviewingVoice?: boolean;
+  onPreviewVoice?: (previewSettings: CompanionSettings) => void;
 }
 
 const SECTIONS: {
@@ -99,14 +108,6 @@ const PERSONALITIES: { id: CompanionPersonality; title: string; subtitle: string
   { id: 'reflective', title: 'Thoughtful & Reflective', subtitle: 'Philosophical, curious, deep thinker' },
   { id: 'study', title: 'Study & Code Partner', subtitle: 'Patient tutor for STEM & problem solving' },
   { id: 'creative', title: 'Creative Brainstormer', subtitle: 'Inventive, lateral thinking collaborator' },
-];
-
-const GEMINI_VOICES = [
-  { id: 'Kore', label: 'Kore', tone: 'Calm, soothing presence' },
-  { id: 'Puck', label: 'Puck', tone: 'Warm, energetic' },
-  { id: 'Fenrir', label: 'Fenrir', tone: 'Deep, grounding voice' },
-  { id: 'Zephyr', label: 'Zephyr', tone: 'Airy, gentle cadence' },
-  { id: 'Charon', label: 'Charon', tone: 'Mature, steady tone' },
 ];
 
 const APPEARANCE_PRESETS = [
@@ -142,6 +143,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onNavigatePlay,
   requestedSection,
   onDirtyStateChange,
+  isPreviewingVoice = false,
+  onPreviewVoice,
 }) => {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(
     requestedSection?.section ?? 'profile'
@@ -234,6 +237,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const expressionsActive = draftSettings.expressionsEnabled !== false;
   const browserSpeechSupported =
     typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const effectiveVoiceMode: 'auto' | 'manual' =
+    draftSettings.voiceSelectionMode === 'manual' ? 'manual' : 'auto';
+  const resolvedVoice = resolveCharacterVoice({
+    characterId: draftSettings.avatarConfig.selectedCharacterId,
+    fallbackModelPath: draftSettings.avatarConfig.glbModelPath,
+    language: draftSettings.language,
+    voiceSelectionMode: effectiveVoiceMode,
+    manualVoice: draftSettings.selectedVoice,
+    availableVoices: systemStatus.supportedVoices,
+  });
+  const resolvedVoiceMeta = getGeminiVoiceMetadata(resolvedVoice.geminiVoice);
+  const voicePreferenceLabel =
+    resolvedVoice.voicePreference === 'masculine' ? 'Masculine' : 'Feminine';
 
   const updateDraft = (updates: Partial<CompanionSettings>) => {
     setDraftSettings((prev) => ({ ...prev, ...updates }));
@@ -834,35 +850,167 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       ))}
                     </div>
 
-                    {draftSettings.voiceEngine === 'gemini-native' && (
-                      <div className="space-y-2 pt-1">
-                        <span className="text-xs font-medium text-[var(--text-secondary)] block">
-                          Voice Preset
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {GEMINI_VOICES.map((v) => (
+                    {/* Companion Voice Profile (Automatic vs Manual Override) */}
+                    <div className="p-4 rounded-xl atmiya-card-subtle space-y-3.5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-[var(--text-primary)]">
+                              Active Companion Voice
+                            </span>
+                            <span className="text-[11px] font-medium text-[var(--accent-ink)]">
+                              {effectiveVoiceMode === 'auto' ? 'Automatic' : 'Manual override'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--text-secondary)]">
+                            {resolvedVoice.characterName} · {voicePreferenceLabel} delivery
+                            {draftSettings.voiceEngine === 'gemini-native'
+                              ? ` · ${resolvedVoice.geminiVoice}${resolvedVoiceMeta ? ` (${resolvedVoiceMeta.tone})` : ''}`
+                              : draftSettings.voiceEngine === 'browser-tts'
+                                ? ' · Browser speech fallback'
+                                : ' · Silent text mode'}
+                          </p>
+                        </div>
+                        {onPreviewVoice && draftSettings.voiceEngine !== 'none' && (
+                          <button
+                            type="button"
+                            onClick={() => onPreviewVoice(draftSettings)}
+                            className="min-h-[36px] px-3 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] hover:bg-[var(--accent-primary)]/15 text-xs font-semibold text-[var(--accent-ink)] inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                          >
+                            {isPreviewingVoice ? (
+                              <>
+                                <Square className="w-3 h-3 fill-current" />
+                                <span>Stop Preview</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play className="w-3 h-3 fill-current" />
+                                <span>Preview Voice</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {draftSettings.voiceEngine !== 'none' && (
+                        <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-[var(--text-secondary)]">
+                              Voice Selection Mode
+                            </span>
+                            {effectiveVoiceMode === 'manual' && (
+                              <button
+                                type="button"
+                                onClick={() => updateDraft({ voiceSelectionMode: 'auto' })}
+                                className="text-[11px] font-semibold text-[var(--accent-ink)] hover:underline cursor-pointer"
+                              >
+                                Use Automatic Voice
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Voice selection mode">
                             <button
-                              key={v.id}
                               type="button"
-                              onClick={() => updateDraft({ selectedVoice: v.id })}
-                              title={v.tone}
-                              className={`h-9 px-3 rounded-lg border text-xs font-medium cursor-pointer transition ${
-                                draftSettings.selectedVoice === v.id
+                              role="radio"
+                              aria-checked={effectiveVoiceMode === 'auto'}
+                              onClick={() => updateDraft({ voiceSelectionMode: 'auto' })}
+                              className={`min-h-[40px] px-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                                effectiveVoiceMode === 'auto'
                                   ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
                                   : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                               }`}
                             >
-                              {v.label}
+                              <div className="font-semibold">Automatic (matches avatar)</div>
+                              <div className="text-[10px] opacity-80 font-normal">
+                                Follows {resolvedVoice.characterName}&apos;s default voice &amp; speaking style
+                              </div>
                             </button>
-                          ))}
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={effectiveVoiceMode === 'manual'}
+                              onClick={() =>
+                                updateDraft({
+                                  voiceSelectionMode: 'manual',
+                                  selectedVoice: draftSettings.selectedVoice || resolvedVoice.geminiVoice,
+                                })
+                              }
+                              className={`min-h-[40px] px-3 rounded-xl border text-left text-xs transition cursor-pointer ${
+                                effectiveVoiceMode === 'manual'
+                                  ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
+                                  : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              <div className="font-semibold">Manual override</div>
+                              <div className="text-[10px] opacity-80 font-normal">
+                                Pick a specific voice without changing your avatar
+                              </div>
+                            </button>
+                          </div>
+
+                          {effectiveVoiceMode === 'manual' && draftSettings.voiceEngine === 'gemini-native' && (
+                            <div className="space-y-2 pt-1">
+                              <span className="text-xs font-medium text-[var(--text-secondary)] block">
+                                Voice Preset
+                              </span>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                {GEMINI_VOICE_CATALOG.map((v) => {
+                                  const selected = draftSettings.selectedVoice === v.id;
+                                  return (
+                                    <button
+                                      key={v.id}
+                                      type="button"
+                                      onClick={() =>
+                                        updateDraft({
+                                          voiceSelectionMode: 'manual',
+                                          selectedVoice: v.id,
+                                        })
+                                      }
+                                      title={v.description}
+                                      className={`p-2.5 rounded-lg border text-left cursor-pointer transition ${
+                                        selected
+                                          ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                                          : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                                        <span>{v.label}</span>
+                                        <span className="text-[10px] font-medium opacity-75">
+                                          {v.gender === 'masculine' ? 'Male' : 'Female'}
+                                        </span>
+                                      </div>
+                                      <div className="text-[10px] opacity-80 mt-0.5 truncate">
+                                        {v.tone}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                Selecting a manual voice only changes spoken audio and never switches your active avatar.
+                              </p>
+                            </div>
+                          )}
+
+                          {effectiveVoiceMode === 'manual' && draftSettings.voiceEngine === 'browser-tts' && (
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              Browser TTS selects the closest available {resolvedVoice.voicePreference} voice for your language. Switch to Gemini TTS to choose a specific voice preset.
+                            </p>
+                          )}
                         </div>
-                        {!isApiKeyConfigured && (
-                          <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                            Gemini server API key is not configured. Audio output will fall back to browser speech when supported.
-                          </p>
-                        )}
-                      </div>
-                    )}
+                      )}
+
+                      {draftSettings.voiceEngine === 'gemini-native' && !isApiKeyConfigured && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                          Gemini server API key is not configured. Audio output will fall back to a matching browser voice when supported.
+                        </p>
+                      )}
+                      {resolvedVoice.isFallback && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                          The preferred voice is unavailable on this server; using {resolvedVoice.geminiVoice} as the closest fallback.
+                        </p>
+                      )}
+                    </div>
 
                     {draftSettings.voiceEngine === 'browser-tts' && !browserSpeechSupported && (
                       <p className="text-[11px] text-amber-700 dark:text-amber-300">

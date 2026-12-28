@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AvatarEmotion,
   AvatarState,
@@ -12,6 +12,7 @@ import {
 import { CompanionRoom } from '../Room/CompanionRoom';
 import { CompanionHUD } from '../HUD/CompanionHUD';
 import { AvatarStage } from '../Avatar/AvatarStage';
+import type { StageViewportInsets } from '../Avatar/RealisticAvatar';
 import {
   AvatarControllerActions,
   AvatarControllerState,
@@ -161,6 +162,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [panelTab, setPanelTab] = useState<'overview' | 'chat'>(() =>
     messages.length > 0 ? 'chat' : 'overview'
   );
+  const topChromeRef = useRef<HTMLDivElement>(null);
+  const interactionBarWrapRef = useRef<HTMLDivElement>(null);
+  const composerBarRef = useRef<HTMLDivElement>(null);
+  const [stageInsets, setStageInsets] = useState<StageViewportInsets>({ top: 56, bottom: 108 });
+
+  // Measure only persistent floating chrome (top header, action row, resting composer bar)
+  // so transient mic-permission/error/status banners never shrink or lift the avatar off the floor.
+  useEffect(() => {
+    const topEl = topChromeRef.current;
+    const barEl = interactionBarWrapRef.current;
+    const composerEl = composerBarRef.current;
+    if (!topEl && !barEl && !composerEl) return;
+
+    const measure = () => {
+      const nextTop = Math.round(topEl?.getBoundingClientRect().height ?? 0);
+      const barH = Math.round(barEl?.getBoundingClientRect().height ?? 0);
+      const composerH = Math.round(composerEl?.getBoundingClientRect().height ?? 0);
+      // Include modest bottom safe padding beneath the resting composer pill (~12–16px)
+      const composerSection = composerEl?.closest('section');
+      const sectionPadBottom =
+        composerSection && typeof window !== 'undefined'
+          ? Math.round(parseFloat(window.getComputedStyle(composerSection).paddingBottom) || 0)
+          : 12;
+      const nextBottom = Math.max(88, barH + composerH + sectionPadBottom);
+      setStageInsets((prev) =>
+        Math.abs(prev.top - nextTop) <= 1 && Math.abs(prev.bottom - nextBottom) <= 1
+          ? prev
+          : { top: nextTop, bottom: nextBottom }
+      );
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    if (topEl) observer.observe(topEl);
+    if (barEl) observer.observe(barEl);
+    if (composerEl) observer.observe(composerEl);
+    return () => observer.disconnect();
+  }, []);
 
   // Auto-focus chat tab when a conversation starts or errors appear
   useEffect(() => {
@@ -174,6 +214,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     settings.avatarConfig.glbModelPath
   );
   const companionName = settings.avatarConfig.personaName?.trim() || activeCharacter.name;
+  const hasFloatingStatusStrip =
+    avatarState === 'listening' ||
+    avatarState === 'preparing_audio' ||
+    isThinking ||
+    isSpeaking ||
+    Boolean(chatError) ||
+    Boolean(voiceError) ||
+    micPermission === 'denied';
 
   return (
     <div className="flex flex-col md:flex-row h-full w-full overflow-hidden">
@@ -190,6 +238,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               settings={settings}
               controller={avatarControllerState}
               actions={avatarControllerActions}
+              stageInsets={stageInsets}
               onOpenCustomize={onNavigateWardrobe}
             />
           </div>
@@ -197,7 +246,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {/* Floating UI Overlay Layer */}
           <div className="relative z-20 flex flex-col h-full w-full justify-between pointer-events-none">
             {/* Top Bar */}
-            <div className="pointer-events-auto">
+            <div ref={topChromeRef} className="pointer-events-auto shrink-0">
               <CompanionHUD
                 settings={settings}
                 profile={profile}
@@ -246,8 +295,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
               {/* Frosted Greeting / Reply Bubble */}
               {speechBubbleText && (
-                <div className="pointer-events-none absolute bottom-3 inset-x-0 md:inset-auto md:top-3 md:right-4 lg:right-6 z-20 flex justify-center md:justify-end px-3 md:px-0 atmiya-blur-fade">
-                  <div className="pointer-events-auto relative max-w-[min(310px,calc(100vw-1.5rem))] rounded-2xl atmiya-glass-strong text-[var(--text-primary)] px-4 py-3 text-xs sm:text-[13px] font-medium flex items-start gap-2">
+                <div
+                  className={`pointer-events-none absolute ${
+                    hasFloatingStatusStrip ? 'bottom-14' : 'bottom-2'
+                  } inset-x-0 md:inset-auto md:top-3 md:right-4 lg:right-6 z-20 flex justify-center md:justify-end px-3 md:px-0 atmiya-blur-fade`}
+                >
+                  <div className="pointer-events-auto relative max-w-[min(310px,calc(100vw-1.5rem))] rounded-2xl atmiya-glass-strong text-[var(--text-primary)] px-3.5 py-2 sm:px-4 sm:py-3 text-xs sm:text-[13px] font-medium flex items-start gap-2">
                     <span className="leading-snug flex-1 min-w-0 break-words">{speechBubbleText}</span>
                     <button
                       type="button"
@@ -261,9 +314,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
               )}
 
-              {showFirstTimeHint && !speechBubbleText && (
-                <div className="pointer-events-none absolute bottom-3 inset-x-0 z-20 flex justify-center px-3 atmiya-blur-fade">
-                  <div className="pointer-events-auto rounded-full atmiya-glass-strong text-[var(--text-primary)] px-4 py-1.5 text-[11px] font-medium flex items-center gap-2">
+              {showFirstTimeHint && !speechBubbleText && !hasFloatingStatusStrip && (
+                <div className="pointer-events-none absolute bottom-2 inset-x-0 z-20 flex justify-center px-3 atmiya-blur-fade">
+                  <div className="pointer-events-auto rounded-full atmiya-glass-strong text-[var(--text-primary)] px-3.5 py-1.5 text-[11px] font-medium flex items-center gap-2 max-w-[calc(100vw-1.5rem)]">
                     <span>Tap {companionName} to greet, or talk &amp; message below</span>
                     <button
                       type="button"
@@ -280,33 +333,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             {/* Bottom Controls + Voice/Text Composer */}
             <div className="w-full shrink-0 flex flex-col items-center pointer-events-none">
-              <InteractionBar
-                avatarState={avatarState}
-                isMicMuted={isMicMuted}
-                cameraPreset={avatarControllerState.cameraPreset}
-                isExpressionsOpen={avatarControllerState.isExpressionsOpen}
-                onTalk={onToggleListen}
-                onToggleMute={onToggleMute}
-                onOpenChat={onToggleChatDrawer}
-                onNavigatePlay={onNavigatePlay}
-                onNavigateWardrobe={onNavigateWardrobe}
-                onOpenCharacters={
-                  onSelectCharacter && onUpdateCharacterMotionSettings
-                    ? () => setIsCharactersModalOpen(true)
-                    : undefined
-                }
-                onChangeCameraPreset={avatarControllerActions.onChangeCameraPreset}
-                onResetCamera={avatarControllerActions.onResetCamera}
-                onToggleExpressions={
-                  avatarControllerActions.onSetExpressionsOpen
-                    ? () =>
-                        avatarControllerActions.onSetExpressionsOpen?.(
-                          !avatarControllerState.isExpressionsOpen
-                        )
-                    : undefined
-                }
-                onQuickReaction={onQuickReaction}
-              />
+              <div ref={interactionBarWrapRef} className="w-full flex justify-center">
+                <InteractionBar
+                  avatarState={avatarState}
+                  isMicMuted={isMicMuted}
+                  cameraPreset={avatarControllerState.cameraPreset}
+                  isExpressionsOpen={avatarControllerState.isExpressionsOpen}
+                  onTalk={onToggleListen}
+                  onToggleMute={onToggleMute}
+                  onOpenChat={onToggleChatDrawer}
+                  onNavigatePlay={onNavigatePlay}
+                  onNavigateWardrobe={onNavigateWardrobe}
+                  onOpenCharacters={
+                    onSelectCharacter && onUpdateCharacterMotionSettings
+                      ? () => setIsCharactersModalOpen(true)
+                      : undefined
+                  }
+                  onChangeCameraPreset={avatarControllerActions.onChangeCameraPreset}
+                  onResetCamera={avatarControllerActions.onResetCamera}
+                  onToggleExpressions={
+                    avatarControllerActions.onSetExpressionsOpen
+                      ? () =>
+                          avatarControllerActions.onSetExpressionsOpen?.(
+                            !avatarControllerState.isExpressionsOpen
+                          )
+                      : undefined
+                  }
+                  onQuickReaction={onQuickReaction}
+                />
+              </div>
 
               <DialoguePanel
                 avatarState={avatarState}
@@ -338,6 +393,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onChangeLanguage={onChangeLanguage}
                 draftText={draftText}
                 onDraftChange={onDraftChange}
+                composerRef={composerBarRef}
               />
             </div>
           </div>

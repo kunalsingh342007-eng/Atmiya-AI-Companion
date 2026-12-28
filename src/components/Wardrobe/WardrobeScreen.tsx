@@ -665,7 +665,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                     className="w-full accent-[var(--accent-primary)] cursor-pointer"
                   />
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Fine-tune how tall {activeCharacter.shortName} stands on the stage plinth (88%–112%).
+                    Fine-tune how tall {activeCharacter.shortName} stands on the floor (88%–112%).
                   </p>
                 </div>
 
@@ -971,7 +971,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                   <div>
                     <h2 className="text-sm font-bold text-[var(--text-primary)]">3D Environments</h2>
                     <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                      Each scene updates the room backdrop, lighting mood, plinth, and floating atmosphere particles.
+                      Each scene updates the room backdrop, lighting mood, floor shadows, and floating atmosphere particles.
                     </p>
                   </div>
                   <span className="text-[11px] text-[var(--accent-ink)] font-semibold tabular-nums">

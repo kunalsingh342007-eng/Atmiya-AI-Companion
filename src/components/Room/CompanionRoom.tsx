@@ -38,7 +38,7 @@ export const CompanionRoom: React.FC<CompanionRoomProps> = ({
 
   const baseBgColor = envProfile.backdropColor;
 
-  const imgScaleClass = prefersReducedMotion ? 'scale-[1.0]' : 'scale-[1.01]';
+  const imgScaleClass = 'scale-[1.0]';
 
   return (
     <div
@@ -53,17 +53,17 @@ export const CompanionRoom: React.FC<CompanionRoomProps> = ({
             alt="Cozy anime evening study room with warm fairy lights, walnut bookshelf, and twilight window"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed((prev) => ({ ...prev, [envId]: true }))}
-            className={`absolute inset-0 w-full h-full object-cover object-center brightness-[0.88] dark:brightness-[0.80] contrast-[1.03] saturate-[0.94] transition-all duration-700 ${imgScaleClass}`}
+            className={`absolute inset-0 w-full h-full object-cover object-[55%_bottom] md:object-[52%_bottom] brightness-[0.88] dark:brightness-[0.80] contrast-[1.03] saturate-[0.94] transition-all duration-700 ${imgScaleClass}`}
           />
         ) : (
           <>
-            {/* Light mode: sunlit warm cream & walnut anime study */}
+            {/* Light mode: sunlit warm cream & walnut anime study framed so open rug sits beneath avatar */}
             <img
               src={dayRoomImg}
               alt="Sunlit warm cream and walnut anime study room with sheer curtains and cozy window seat"
               referrerPolicy="no-referrer"
               onError={() => setImgFailed((prev) => ({ ...prev, [envId]: true }))}
-              className={`dark:hidden absolute inset-0 w-full h-full object-cover object-center brightness-[0.91] contrast-[1.02] saturate-[0.94] transition-all duration-700 ${imgScaleClass}`}
+              className={`dark:hidden absolute inset-0 w-full h-full object-cover object-[78%_bottom] md:object-[76%_bottom] brightness-[0.91] contrast-[1.02] saturate-[0.94] transition-all duration-700 ${imgScaleClass}`}
             />
             {/* Dark mode: matching cozy evening anime study so the VRoid character blends naturally */}
             <img
@@ -71,7 +71,7 @@ export const CompanionRoom: React.FC<CompanionRoomProps> = ({
               alt="Cozy anime evening study room with warm fairy lights, walnut bookshelf, and twilight window"
               referrerPolicy="no-referrer"
               onError={() => setImgFailed((prev) => ({ ...prev, [envId]: true }))}
-              className={`hidden dark:block absolute inset-0 w-full h-full object-cover object-center brightness-[0.82] contrast-[1.03] saturate-[0.92] transition-all duration-700 ${imgScaleClass}`}
+              className={`hidden dark:block absolute inset-0 w-full h-full object-cover object-[55%_bottom] md:object-[52%_bottom] brightness-[0.82] contrast-[1.03] saturate-[0.92] transition-all duration-700 ${imgScaleClass}`}
             />
           </>
         )

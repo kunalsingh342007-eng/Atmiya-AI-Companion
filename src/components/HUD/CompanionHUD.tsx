@@ -111,10 +111,10 @@ export const CompanionHUD: React.FC<CompanionHUDProps> = ({
     'atmiya-glass-interactive text-[var(--text-primary)] cursor-pointer shrink-0';
 
   return (
-    <header className="relative z-20 w-full px-3 sm:px-5 pt-3 pb-1 flex items-center justify-between gap-2 shrink-0">
+    <header className="relative z-20 w-full px-2.5 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3 pb-1 flex items-center justify-between gap-2 shrink-0">
       {/* Top-Left: Contextual Greeting + Active Companion State */}
       <div className="flex items-center gap-2 min-w-0">
-        <div className="atmiya-glass px-3.5 py-2 rounded-full min-w-0 max-w-[54vw] sm:max-w-[360px] flex items-center gap-2">
+        <div className="atmiya-glass px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full min-w-0 max-w-[54vw] sm:max-w-[360px] flex items-center gap-2">
           <span className="text-xs font-semibold tracking-[-0.01em] text-[var(--text-primary)] truncate">
             {greetingText}
           </span>
@@ -185,7 +185,7 @@ export const CompanionHUD: React.FC<CompanionHUDProps> = ({
           onClick={onToggleSidebar}
           aria-label="Open conversation sessions"
           title="Sessions"
-          className={`h-10 sm:h-9 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium ${controlSurface}`}
+          className={`h-9 px-2.5 sm:px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium ${controlSurface}`}
         >
           <History className="w-3.5 h-3.5 text-[var(--accent-hover)] dark:text-[var(--accent-ink)] shrink-0" />
           <span className="hidden sm:inline">Sessions</span>
@@ -225,7 +225,7 @@ export const CompanionHUD: React.FC<CompanionHUDProps> = ({
           onClick={onToggleSound}
           aria-label={isSoundEnabled ? 'Mute voice output' : 'Enable voice output'}
           title={isSoundEnabled ? 'Audio On — Click to mute' : 'Audio Muted — Click to enable'}
-          className={`h-10 w-10 sm:h-9 sm:w-9 rounded-full inline-flex items-center justify-center ${
+          className={`h-9 w-9 rounded-full inline-flex items-center justify-center ${
             isSoundEnabled
               ? controlSurface
               : 'bg-rose-50/95 dark:bg-rose-950/85 hover:bg-rose-100 dark:hover:bg-rose-900 border border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-100 backdrop-blur-md shadow-sm transition cursor-pointer shrink-0'
@@ -244,7 +244,7 @@ export const CompanionHUD: React.FC<CompanionHUDProps> = ({
           onClick={onToggleTheme}
           aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
           title={isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-          className={`h-10 w-10 sm:h-9 sm:w-9 rounded-full inline-flex items-center justify-center ${controlSurface}`}
+          className={`h-9 w-9 rounded-full inline-flex items-center justify-center ${controlSurface}`}
         >
           {isDark ? (
             <Sun className="w-4 h-4 text-amber-300" />
@@ -261,7 +261,7 @@ export const CompanionHUD: React.FC<CompanionHUDProps> = ({
             aria-expanded={isProfileMenuOpen}
             aria-haspopup="menu"
             aria-label="Open profile and settings menu"
-            className={`h-10 sm:h-9 pl-1.5 pr-2.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium ${controlSurface}`}
+            className={`h-9 pl-1.5 pr-2 sm:pr-2.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium ${controlSurface}`}
           >
             <ProfileAvatar
               displayName={displayName || 'You'}

@@ -1,8 +1,88 @@
-import type { AvatarEmotion } from '../../types/companion';
+import type { AvatarEmotion, CompanionLanguage } from '../../types/companion';
 
 export type AvatarCharacterId = 'atmiya-original' | 'atmiya-b' | 'atmiya-c';
 
 export const DEFAULT_CHARACTER_ID: AvatarCharacterId = 'atmiya-original';
+
+export type VoiceGenderPreference = 'feminine' | 'masculine';
+
+export type SupportedGeminiTtsVoice = 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+
+export interface GeminiVoiceCatalogEntry {
+  id: SupportedGeminiTtsVoice;
+  label: string;
+  gender: VoiceGenderPreference;
+  tone: string;
+  description: string;
+}
+
+/**
+ * Verified prebuilt voices supported by gemini-3.8-flash-lite-tts in this app.
+ * Gender classification follows documented Gemini TTS voice profiles.
+ */
+export const GEMINI_VOICE_CATALOG: readonly GeminiVoiceCatalogEntry[] = [
+  {
+    id: 'Kore',
+    label: 'Kore',
+    gender: 'feminine',
+    tone: 'Warm & grounded',
+    description: 'Clear, calm, natural feminine voice (middle pitch)',
+  },
+  {
+    id: 'Zephyr',
+    label: 'Zephyr',
+    gender: 'feminine',
+    tone: 'Bright & gentle',
+    description: 'Airy, expressive, gentle feminine voice',
+  },
+  {
+    id: 'Charon',
+    label: 'Charon',
+    gender: 'masculine',
+    tone: 'Calm & steady',
+    description: 'Natural, calm, respectful masculine voice',
+  },
+  {
+    id: 'Puck',
+    label: 'Puck',
+    gender: 'masculine',
+    tone: 'Friendly & upbeat',
+    description: 'Warm, approachable middle-pitch masculine voice',
+  },
+  {
+    id: 'Fenrir',
+    label: 'Fenrir',
+    gender: 'masculine',
+    tone: 'Rich & confident',
+    description: 'Deeper, dynamic masculine voice',
+  },
+] as const;
+
+export const DEFAULT_VOICE_BY_GENDER: Record<VoiceGenderPreference, SupportedGeminiTtsVoice> = {
+  feminine: 'Kore',
+  masculine: 'Charon',
+};
+
+export interface CharacterVoiceProfile {
+  /** Explicit voice gender preference — never inferred from display name or filename at runtime. */
+  preference: VoiceGenderPreference;
+  /** Default verified Gemini TTS voice ID per language mode. */
+  geminiVoiceByLanguage: Record<CompanionLanguage, SupportedGeminiTtsVoice>;
+  /** Ordered same-gender fallback voices if the primary voice is unavailable. */
+  fallbackGeminiVoices: readonly SupportedGeminiTtsVoice[];
+  /** Concise delivery cue passed to TTS `speechMetadata.style` (max 120 chars). */
+  ttsStyle: string;
+  /** Browser SpeechSynthesis tuning hints (kept subtle and natural, never robotic or cartoonish). */
+  browserTts: {
+    pitch: number;
+    rateMultiplier: number;
+    preferredVoiceNames: readonly string[];
+  };
+  /** Character-specific speaking-style instruction injected into `/api/chat` system prompt. */
+  speakingStylePrompt: string;
+  /** Short sample lines per language for Settings voice preview. */
+  previewSamples: Record<CompanionLanguage, string>;
+}
 
 export interface CharacterMotionSettings {
   idleEnabled: boolean;
@@ -69,6 +149,8 @@ export interface AvatarCharacterConfig {
   modelPath: string;
   /** Exact filename in public/models/. */
   fileName: string;
+  /** Explicit voice identity, provider voice IDs, and speaking-style profile. */
+  voiceProfile: CharacterVoiceProfile;
   /** Visual palette sampled from the model's real embedded textures. */
   palette: {
     hair: string;
@@ -144,6 +226,30 @@ export const AVATAR_CHARACTERS: readonly AvatarCharacterConfig[] = [
       'Your classic warm-hearted companion in a soft cream knit hoodie with amber-hazel eyes and natural everyday gestures.',
     modelPath: encodeURI('/models/atmiya-avatar.glb'),
     fileName: 'atmiya-avatar.glb',
+    voiceProfile: {
+      preference: 'feminine',
+      geminiVoiceByLanguage: {
+        auto: 'Kore',
+        en: 'Kore',
+        hi: 'Kore',
+        hinglish: 'Kore',
+      },
+      fallbackGeminiVoices: ['Kore', 'Zephyr'],
+      ttsStyle: 'Warm, calm, natural feminine companion voice; gentle, expressive, respectful delivery',
+      browserTts: {
+        pitch: 1.04,
+        rateMultiplier: 1.0,
+        preferredVoiceNames: ['Neerja', 'Swara', 'Heera', 'Lekha', 'Kavya', 'Google हिन्दी', 'Microsoft Aria', 'Samantha'],
+      },
+      speakingStylePrompt:
+        'SPEAKING STYLE (Feminine companion persona): Speak in a natural, warm, calm, expressive, and respectful voice. Keep phrasing balanced, friendly, thoughtful, and equally capable on technical or everyday topics. When speaking Hindi or Hinglish, use natural feminine first-person verb forms (e.g., "main samajh rahi hoon", "main sun rahi hoon") seamlessly — never announce or draw artificial attention to gender, and avoid overly sweet or exaggerated wording.',
+      previewSamples: {
+        auto: 'Namaste! Main Ātmiya hoon — aaj aapka din kaisa chal raha hai?',
+        en: 'Hi there! I am right here and happy to chat whenever you are ready.',
+        hi: 'नमस्ते! मैं यहाँ हूँ और आपकी बात सुनने के लिए तैयार हूँ। बताइए, आज क्या चल रहा है?',
+        hinglish: 'Namaste! Main bilkul yahin hoon — batao aaj kis baare mein baat karni hai?',
+      },
+    },
     palette: {
       hair: '#5F4141',
       eyes: '#6E524B',
@@ -236,6 +342,30 @@ export const AVATAR_CHARACTERS: readonly AvatarCharacterConfig[] = [
       'Graceful evening-toned look with long flowing plum-violet hair, golden-hazel eyes, and a slate-lavender outfit paired with dusty rose.',
     modelPath: encodeURI('/models/atmiya-avatar-B.glb'),
     fileName: 'atmiya-avatar-B.glb',
+    voiceProfile: {
+      preference: 'feminine',
+      geminiVoiceByLanguage: {
+        auto: 'Zephyr',
+        en: 'Zephyr',
+        hi: 'Zephyr',
+        hinglish: 'Zephyr',
+      },
+      fallbackGeminiVoices: ['Zephyr', 'Kore'],
+      ttsStyle: 'Gentle, clear, poised feminine companion voice; expressive, serene, natural cadence',
+      browserTts: {
+        pitch: 1.06,
+        rateMultiplier: 0.98,
+        preferredVoiceNames: ['Swara', 'Neerja', 'Heera', 'Veena', 'Kavya', 'Microsoft Jenny', 'Samantha', 'Victoria'],
+      },
+      speakingStylePrompt:
+        'SPEAKING STYLE (Feminine companion persona): Speak in a poised, gentle, clear, reflective, and respectful voice. Keep phrasing warm, encouraging, and naturally expressive without sounding overly sweet or dramatic. When speaking Hindi or Hinglish, use natural feminine first-person verb forms (e.g., "main samajh rahi hoon", "mujhe lagta hai") effortlessly — never repetitively state your gender.',
+      previewSamples: {
+        auto: 'Hello! Main yahin hoon — chaliye aaram se baat karte hain.',
+        en: 'Hello! It is lovely to spend some quiet time talking with you today.',
+        hi: 'नमस्ते! चलिए आराम से बात करते हैं — आज आपके मन में क्या चल रहा है?',
+        hinglish: 'Hello! Chalo aaram se baat karte hain — aaj kaisa feel kar rahe ho?',
+      },
+    },
     palette: {
       hair: '#473B59',
       eyes: '#806A50',
@@ -328,6 +458,30 @@ export const AVATAR_CHARACTERS: readonly AvatarCharacterConfig[] = [
       'Poised, taller companion with dark espresso hair, deep crimson-brown eyes, and a clean light-gray casual hoodie over dark charcoal.',
     modelPath: encodeURI('/models/atmiya-avatar-c.glb'),
     fileName: 'atmiya-avatar-c.glb',
+    voiceProfile: {
+      preference: 'masculine',
+      geminiVoiceByLanguage: {
+        auto: 'Charon',
+        en: 'Charon',
+        hi: 'Charon',
+        hinglish: 'Charon',
+      },
+      fallbackGeminiVoices: ['Charon', 'Puck', 'Fenrir'],
+      ttsStyle: 'Natural, calm, warm masculine companion voice; friendly, steady, respectful delivery',
+      browserTts: {
+        pitch: 0.94,
+        rateMultiplier: 0.99,
+        preferredVoiceNames: ['Prabhat', 'Madhur', 'Rishi', 'Hemant', 'Ravi', 'Microsoft Guy', 'Microsoft David', 'Daniel', 'Alex'],
+      },
+      speakingStylePrompt:
+        'SPEAKING STYLE (Masculine companion persona): Speak in a natural, warm, calm, confident, and respectful conversational voice. Keep phrasing friendly, clear, encouraging, and equally empathetic and capable on technical or personal topics. When speaking Hindi or Hinglish, use natural masculine first-person verb forms (e.g., "main samajh raha hoon", "main sun raha hoon") seamlessly — never announce or draw artificial attention to gender, and avoid stiff, overly deep, or stereotypical phrasing.',
+      previewSamples: {
+        auto: 'Namaste! Main Ātmiya hoon — batao aaj kis cheez mein help chahiye?',
+        en: 'Hey! Good to see you. Take your time and tell me what is on your mind today.',
+        hi: 'नमस्ते! मैं यहाँ हूँ। बताइए, आज मैं आपकी क्या मदद कर सकता हूँ?',
+        hinglish: 'Hey! Main yahin hoon — batao aaj kya chal raha hai ya kya discuss karein?',
+      },
+    },
     palette: {
       hair: '#393230',
       eyes: '#733030',
@@ -598,4 +752,133 @@ export function formatBytesCompact(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function isSupportedGeminiVoice(value: unknown): value is SupportedGeminiTtsVoice {
+  return (
+    typeof value === 'string' &&
+    GEMINI_VOICE_CATALOG.some((entry) => entry.id === value)
+  );
+}
+
+export function getGeminiVoiceMetadata(voiceId: string | undefined | null): GeminiVoiceCatalogEntry | null {
+  if (!voiceId) return null;
+  return GEMINI_VOICE_CATALOG.find((entry) => entry.id === voiceId) ?? null;
+}
+
+export function getCharacterVoiceProfile(
+  characterId: string | undefined | null,
+  fallbackModelPath?: string
+): CharacterVoiceProfile {
+  return resolveCharacterOrFallback(characterId, fallbackModelPath).voiceProfile;
+}
+
+export interface ResolvedVoiceSelection {
+  characterId: AvatarCharacterId;
+  characterName: string;
+  voiceMode: 'auto' | 'manual';
+  voicePreference: VoiceGenderPreference;
+  geminiVoice: SupportedGeminiTtsVoice;
+  ttsStyle: string;
+  speakingStylePrompt: string;
+  language: CompanionLanguage;
+  isFallback: boolean;
+  /** Distinct cache key segment isolating audio across character, voice, style, and language. */
+  cacheKeyPrefix: string;
+}
+
+/**
+ * Resolves the effective voice and speaking-style configuration for the active avatar.
+ * - `auto` mode (default): always derives the voice from `character.voiceProfile`.
+ * - `manual` mode: honors the user's explicit voice override without changing the avatar.
+ * - If an override or preferred voice is missing/unavailable in `availableVoices`, falls back
+ *   safely to the closest available same-gender voice, then to any available voice.
+ */
+export function resolveCharacterVoice(params: {
+  characterId?: string | null;
+  fallbackModelPath?: string;
+  language?: CompanionLanguage;
+  voiceSelectionMode?: 'auto' | 'manual';
+  manualVoice?: string | null;
+  availableVoices?: readonly string[];
+}): ResolvedVoiceSelection {
+  const character = resolveCharacterOrFallback(params.characterId, params.fallbackModelPath);
+  const profile = character.voiceProfile;
+  const language: CompanionLanguage = params.language ?? 'auto';
+  const mode: 'auto' | 'manual' = params.voiceSelectionMode === 'manual' ? 'manual' : 'auto';
+  const availableSet =
+    params.availableVoices && params.availableVoices.length > 0
+      ? new Set(params.availableVoices)
+      : null;
+
+  const isAvailable = (voice: SupportedGeminiTtsVoice): boolean =>
+    !availableSet || availableSet.has(voice);
+
+  const primaryVoice = profile.geminiVoiceByLanguage[language] ?? profile.geminiVoiceByLanguage.auto;
+  let chosen: SupportedGeminiTtsVoice | null = null;
+  let isFallback = false;
+
+  if (mode === 'manual' && isSupportedGeminiVoice(params.manualVoice)) {
+    if (isAvailable(params.manualVoice)) {
+      chosen = params.manualVoice;
+    } else {
+      isFallback = true;
+    }
+  }
+
+  if (!chosen) {
+    if (isAvailable(primaryVoice)) {
+      chosen = primaryVoice;
+    } else {
+      isFallback = true;
+      for (const candidate of profile.fallbackGeminiVoices) {
+        if (isAvailable(candidate)) {
+          chosen = candidate;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!chosen && availableSet) {
+    isFallback = true;
+    // Prefer any available voice matching the character's gender preference before cross-gender fallback.
+    const sameGender = GEMINI_VOICE_CATALOG.find(
+      (entry) => entry.gender === profile.preference && availableSet.has(entry.id)
+    );
+    if (sameGender) {
+      chosen = sameGender.id;
+    } else {
+      const anySupported = GEMINI_VOICE_CATALOG.find((entry) => availableSet.has(entry.id));
+      chosen = anySupported?.id ?? DEFAULT_VOICE_BY_GENDER[profile.preference];
+    }
+  }
+
+  const finalVoice = chosen ?? DEFAULT_VOICE_BY_GENDER[profile.preference];
+  const resolvedMeta = getGeminiVoiceMetadata(finalVoice);
+  const effectivePreference: VoiceGenderPreference =
+    mode === 'manual' && !isFallback && resolvedMeta
+      ? resolvedMeta.gender
+      : profile.preference;
+
+  return {
+    characterId: character.id,
+    characterName: character.name,
+    voiceMode: mode,
+    voicePreference: effectivePreference,
+    geminiVoice: finalVoice,
+    ttsStyle: profile.ttsStyle,
+    speakingStylePrompt: profile.speakingStylePrompt,
+    language,
+    isFallback,
+    cacheKeyPrefix: `${character.id}|${finalVoice}|${language}|${effectivePreference}`,
+  };
+}
+
+export function getCharacterVoicePreviewText(
+  characterId: string | undefined | null,
+  language: CompanionLanguage = 'auto'
+): string {
+  const profile = getCharacterVoiceProfile(characterId);
+  return profile.previewSamples[language] || profile.previewSamples.auto;
 }

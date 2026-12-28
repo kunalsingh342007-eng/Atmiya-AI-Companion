@@ -88,17 +88,17 @@ export const InteractionBar: React.FC<InteractionBarProps> = ({
   }, [isMoreOpen]);
 
   const secondaryPill =
-    'h-11 sm:h-10 px-3.5 sm:px-4 rounded-full atmiya-glass-interactive text-[var(--text-primary)] text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed';
+    'h-10 px-3 sm:px-4 max-[359px]:px-2.5 max-[359px]:text-[11px] rounded-full atmiya-glass-interactive text-[var(--text-primary)] text-xs sm:text-[13px] font-medium inline-flex items-center gap-1 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed';
 
   return (
-    <div className="relative z-20 w-full max-w-3xl mx-auto px-3 sm:px-5 pb-1.5 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 pointer-events-auto shrink-0">
+    <div className="relative z-20 w-full max-w-3xl mx-auto px-2.5 sm:px-5 pb-1 flex flex-nowrap items-center justify-center gap-1.5 sm:gap-2.5 pointer-events-auto shrink-0">
       {/* Primary Action: Talk */}
       <button
         type="button"
         onClick={onTalk}
         disabled={isBusy}
         aria-pressed={isListening}
-        className={`h-11 px-5 sm:px-6 rounded-full text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-55 disabled:cursor-not-allowed ${
+        className={`h-10 px-4 sm:px-6 max-[359px]:px-3 max-[359px]:text-[11px] rounded-full text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-55 disabled:cursor-not-allowed ${
           isListening
             ? 'bg-[#a85540] hover:bg-[#944734] text-white shadow-lg ring-2 ring-[#d4896c]/55'
             : 'atmiya-btn-primary'

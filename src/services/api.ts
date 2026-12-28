@@ -45,6 +45,9 @@ export interface TTSResponse {
   audioBase64: string;
   mimeType: string;
   voice: string;
+  characterId?: string;
+  voicePreference?: 'feminine' | 'masculine';
+  isFallback?: boolean;
 }
 
 export interface TtsStreamChunk {
@@ -224,6 +227,7 @@ export const api = {
       personality: CompanionPersonality;
       language: CompanionLanguage;
       userName?: string;
+      characterId?: string;
     },
     signal?: AbortSignal
   ): Promise<ChatResponse> {
@@ -325,6 +329,9 @@ export const api = {
       text: string;
       voice?: string;
       style?: string;
+      characterId?: string;
+      language?: CompanionLanguage;
+      voiceSelectionMode?: 'auto' | 'manual';
     },
     signal?: AbortSignal
   ): Promise<TTSResponse> {
@@ -361,6 +368,12 @@ export const api = {
       audioBase64: typeof data.audioBase64 === 'string' ? data.audioBase64 : '',
       mimeType: typeof data.mimeType === 'string' ? data.mimeType : 'audio/wav',
       voice: typeof data.voice === 'string' ? data.voice : params.voice || 'Kore',
+      characterId: typeof data.characterId === 'string' ? data.characterId : undefined,
+      voicePreference:
+        data.voicePreference === 'masculine' || data.voicePreference === 'feminine'
+          ? data.voicePreference
+          : undefined,
+      isFallback: typeof data.isFallback === 'boolean' ? data.isFallback : undefined,
     };
   },
 
@@ -369,6 +382,9 @@ export const api = {
       text: string;
       voice?: string;
       style?: string;
+      characterId?: string;
+      language?: CompanionLanguage;
+      voiceSelectionMode?: 'auto' | 'manual';
     },
     signal?: AbortSignal
   ): Promise<AsyncGenerator<TtsStreamChunk, void, unknown>> {

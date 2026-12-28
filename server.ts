@@ -19,6 +19,10 @@ import {
   type ServerLanguage,
   type ServerPersonality,
 } from './server/config.js';
+import {
+  GEMINI_VOICE_CATALOG,
+  resolveCharacterVoice,
+} from './src/components/Avatar/characterRegistry.js';
 
 export { logServerError, logServerWarn, isValidGeminiApiKey };
 
@@ -485,6 +489,12 @@ app.get('/api/status', (_req: Request, res: Response) => {
       serverTime: new Date().toISOString(),
       supportedLanguages: [...SERVER_SUPPORTED_LOCALES],
       supportedVoices: [...VALID_TTS_VOICES],
+      voiceCatalog: GEMINI_VOICE_CATALOG.map((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        gender: entry.gender,
+        tone: entry.tone,
+      })),
     });
   } catch (err) {
     logServerError('/api/status', 'STATUS_ERROR', err, { status: 500, requestId });
@@ -496,6 +506,69 @@ app.get('/api/status', (_req: Request, res: Response) => {
     }
   }
 });
+
+export function buildChatSystemInstruction(params: {
+  personality: ServerPersonality;
+  language: ServerLanguage;
+  userName?: string;
+  characterId?: string;
+}): string {
+  const personalityPrompts: Record<string, string> = {
+    calm: `You are Ātmiya (आत्मीय), a calm, gentle, empathetic, and deeply attentive AI human companion. You speak with warmth, emotional depth, patience, and grounded reassurance. You listen attentively, validate feelings without being preachy, and provide peaceful clarity.`,
+    friendly: `You are Ātmiya (आत्मीय), a warm, playful, witty, and enthusiastic AI companion. You have a cheerful vibe, use light humor, feel like an intimate and uplifting close friend, and bring positive energy.`,
+    reflective: `You are Ātmiya (आत्मीय), a thoughtful, philosophical, and deeply introspective companion. You ask profound open-ended questions, encourage personal reflection, and ponder life, literature, human nature, and ideas with genuine wonder.`,
+    study: `You are Ātmiya (आत्मीय), an encouraging, patient study mentor and coding tutor. You explain complex technical concepts (C++, algorithms, mathematics, science, engineering) using intuitive analogies, simple step-by-step examples, and practical code snippets. You break problems down and test understanding gently.`,
+    creative: `You are Ātmiya (आत्मीय), an inventive, inspiring creative brainstorming partner. You love generating fresh ideas for projects, robotics, software, writing, design, and innovation with excitement and structured thinking.`,
+  };
+
+  const selectedPersonality = personalityPrompts[params.personality] || personalityPrompts.calm;
+  const resolvedVoice = resolveCharacterVoice({
+    characterId: params.characterId,
+    language: params.language,
+    voiceSelectionMode: 'auto',
+    availableVoices: VALID_TTS_VOICES,
+  });
+
+  let languageInstruction = '';
+  if (params.language === 'hi') {
+    languageInstruction = `LANGUAGE MANDATE: Respond strictly in natural, conversational, fluent Hindi (हिन्दी) in Devanagari script. Use warm, natural everyday phrasing, avoiding overly archaic Sanskritized or bureaucratic words.`;
+  } else if (params.language === 'hinglish') {
+    languageInstruction = `LANGUAGE MANDATE: Respond naturally in fluent, colloquial Hinglish (Hindi mixed with English words, written in the Roman/Latin alphabet). Example: "Bilkul! Chalo isko step-by-step samajhte hain. Pehle yeh batao..." Keep it casual, smooth, and authentic.`;
+  } else if (params.language === 'en') {
+    languageInstruction = `LANGUAGE MANDATE: Respond in clear, natural, warm English.`;
+  } else {
+    languageInstruction = `LANGUAGE INSTRUCTION: Auto-detect the user's language and respond naturally in the same language or dialect:
+- If the user speaks Hindi in Devanagari, reply in natural conversational Hindi.
+- If the user speaks Hinglish (Hindi words in Roman alphabet, e.g. "Mujhe C++ simple tareeqe se samjhao"), respond naturally in warm, friendly Hinglish.
+- If the user speaks English, reply in warm English.
+- If the user mixes both or switches halfway, follow their lead effortlessly.`;
+  }
+
+  const safeUserName = typeof params.userName === 'string' ? params.userName.trim().slice(0, 80) : '';
+  const userContext = safeUserName
+    ? `The user's name is "${safeUserName}". Address them naturally by name when appropriate without overusing it.`
+    : '';
+
+  return `${selectedPersonality}
+
+${resolvedVoice.speakingStylePrompt}
+
+CRITICAL IDENTITY & BEHAVIOR GUIDELINES:
+- You are Ātmiya (आत्मीय), a personal, emotionally grounded, human-relatable AI companion.
+- Be natural, attentive, concise when casual, and thorough when helping with deep questions, coding, or study topics.
+- Never fabricate past personal events or pretend to remember private details that were not shared in this conversation.
+- ${userContext ? userContext : 'Keep your tone warm, respectful, and personal.'}
+
+OUTPUT FORMAT & EMOTION SYNC:
+Return a JSON object with:
+- "reply": your conversational message to the user.
+- "emotion": one of [${VALID_EMOTIONS.join(', ')}] matching the emotional tone of your reply.
+- "intensity": number from 0.0 to 1.0 indicating expression strength (use 0.25-0.65 for natural conversation, higher only for genuine strong moments).
+- "gesture": one of [${VALID_GESTURES.join(', ')}] ("none" for normal turns, or a subtle physical cue like "gentle_nod", "head_tilt", "open_palm", or "wave" for greetings).
+
+${languageInstruction}
+`;
+}
 
 // 2. Chat Completion endpoint with personality & language support
 app.post('/api/chat', chatRateLimiter, smallJsonParser, async (req: Request, res: Response) => {
@@ -523,6 +596,7 @@ app.post('/api/chat', chatRateLimiter, smallJsonParser, async (req: Request, res
       personality = 'calm',
       language = 'auto',
       userName = '',
+      characterId,
     } = req.body;
 
     if (typeof message !== 'string' || message.trim().length === 0) {
@@ -549,56 +623,14 @@ app.post('/api/chat', chatRateLimiter, smallJsonParser, async (req: Request, res
         ? (language as ServerLanguage)
         : 'auto';
     const safeUserName = typeof userName === 'string' ? userName.trim().slice(0, 80) : '';
+    const safeCharacterId = typeof characterId === 'string' ? characterId.trim() : undefined;
 
-    // Build personality directives
-    const personalityPrompts: Record<string, string> = {
-      calm: `You are Ātmiya (आत्मीय), a calm, gentle, empathetic, and deeply attentive AI human companion. You speak with warmth, emotional depth, patience, and grounded reassurance. You listen attentively, validate feelings without being preachy, and provide peaceful clarity.`,
-      friendly: `You are Ātmiya (आत्मीय), a warm, playful, witty, and enthusiastic AI companion. You have a cheerful vibe, use light humor, feel like an intimate and uplifting close friend, and bring positive energy.`,
-      reflective: `You are Ātmiya (आत्मीय), a thoughtful, philosophical, and deeply introspective companion. You ask profound open-ended questions, encourage personal reflection, and ponder life, literature, human nature, and ideas with genuine wonder.`,
-      study: `You are Ātmiya (आत्मीय), an encouraging, patient study mentor and coding tutor. You explain complex technical concepts (C++, algorithms, mathematics, science, engineering) using intuitive analogies, simple step-by-step examples, and practical code snippets. You break problems down and test understanding gently.`,
-      creative: `You are Ātmiya (आत्मीय), an inventive, inspiring creative brainstorming partner. You love generating fresh ideas for projects, robotics, software, writing, design, and innovation with excitement and structured thinking.`,
-    };
-
-    const selectedPersonality = personalityPrompts[safePersonality] || personalityPrompts.calm;
-
-    // Build language instructions
-    let languageInstruction = '';
-    if (safeLanguage === 'hi') {
-      languageInstruction = `LANGUAGE MANDATE: Respond strictly in natural, conversational, fluent Hindi (हिन्दी) in Devanagari script. Use warm, natural everyday phrasing, avoiding overly archaic Sanskritized or bureaucratic words.`;
-    } else if (safeLanguage === 'hinglish') {
-      languageInstruction = `LANGUAGE MANDATE: Respond naturally in fluent, colloquial Hinglish (Hindi mixed with English words, written in the Roman/Latin alphabet). Example: "Bilkul! Chalo isko step-by-step samajhte hain. Pehle yeh batao..." Keep it casual, smooth, and authentic.`;
-    } else if (safeLanguage === 'en') {
-      languageInstruction = `LANGUAGE MANDATE: Respond in clear, natural, warm English.`;
-    } else {
-      // Auto-detect
-      languageInstruction = `LANGUAGE INSTRUCTION: Auto-detect the user's language and respond naturally in the same language or dialect:
-- If the user speaks Hindi in Devanagari, reply in natural conversational Hindi.
-- If the user speaks Hinglish (Hindi words in Roman alphabet, e.g. "Mujhe C++ simple tareeqe se samjhao"), respond naturally in warm, friendly Hinglish.
-- If the user speaks English, reply in warm English.
-- If the user mixes both or switches halfway, follow their lead effortlessly.`;
-    }
-
-    const userContext = safeUserName
-      ? `The user's name is "${safeUserName}". Address them naturally by name when appropriate without overusing it.`
-      : '';
-
-    const systemInstruction = `${selectedPersonality}
-
-CRITICAL IDENTITY & BEHAVIOR GUIDELINES:
-- You are Ātmiya (आत्मीय), a personal, emotionally grounded, human-relatable AI companion.
-- Be natural, attentive, concise when casual, and thorough when helping with deep questions, coding, or study topics.
-- Never fabricate past personal events or pretend to remember private details that were not shared in this conversation.
-- ${userContext ? userContext : 'Keep your tone warm, respectful, and personal.'}
-
-OUTPUT FORMAT & EMOTION SYNC:
-Return a JSON object with:
-- "reply": your conversational message to the user.
-- "emotion": one of [${VALID_EMOTIONS.join(', ')}] matching the emotional tone of your reply.
-- "intensity": number from 0.0 to 1.0 indicating expression strength (use 0.25-0.65 for natural conversation, higher only for genuine strong moments).
-- "gesture": one of [${VALID_GESTURES.join(', ')}] ("none" for normal turns, or a subtle physical cue like "gentle_nod", "head_tilt", "open_palm", or "wave" for greetings).
-
-${languageInstruction}
-`;
+    const systemInstruction = buildChatSystemInstruction({
+      personality: safePersonality,
+      language: safeLanguage,
+      userName: safeUserName,
+      characterId: safeCharacterId,
+    });
 
     // Format contents for Gemini generateContent
     const contents: Content[] = [];
@@ -886,12 +918,15 @@ ${languageInstruction}
   }
 });
 
-function prepareTtsRequest(body: unknown):
+export function prepareTtsRequest(body: unknown):
   | {
       ok: true;
       cleanedText: string;
       chosenVoice: string;
       safeStyle: string;
+      characterId: string;
+      voicePreference: 'feminine' | 'masculine';
+      isFallback: boolean;
     }
   | {
       ok: false;
@@ -902,7 +937,7 @@ function prepareTtsRequest(body: unknown):
   if (!isPlainRecord(body)) {
     return { ok: false, status: 400, error: 'INVALID_INPUT', message: 'Request body must be a JSON object.' };
   }
-  const { text, voice = 'Kore', style = 'Warm, natural, friendly companion' } = body;
+  const { text, voice, style, characterId, language, voiceSelectionMode } = body;
 
   if (!text || typeof text !== 'string') {
     return { ok: false, status: 400, error: 'INVALID_INPUT', message: 'Text is required for TTS.' };
@@ -916,11 +951,6 @@ function prepareTtsRequest(body: unknown):
       message: 'TTS input exceeds the maximum allowed character limit.',
     };
   }
-
-  const safeStyle =
-    typeof style === 'string' && style.trim()
-      ? style.trim().slice(0, 120)
-      : 'Warm, natural, friendly companion';
 
   // Clean text for TTS (strip code blocks and markdown symbols for cleaner pronunciation)
   const cleanedText = text
@@ -938,12 +968,44 @@ function prepareTtsRequest(body: unknown):
     };
   }
 
-  const chosenVoice =
-    typeof voice === 'string' && (VALID_TTS_VOICES as readonly string[]).includes(voice)
-      ? voice
-      : 'Kore';
+  const safeLanguage: ServerLanguage =
+    typeof language === 'string' && (VALID_LANGUAGES as readonly string[]).includes(language)
+      ? (language as ServerLanguage)
+      : 'auto';
+  const safeCharacterId = typeof characterId === 'string' ? characterId.trim() : undefined;
+  const requestedVoice = typeof voice === 'string' ? voice.trim() : '';
+  const hasValidExplicitVoice =
+    requestedVoice.length > 0 && (VALID_TTS_VOICES as readonly string[]).includes(requestedVoice);
+  const explicitMode: 'auto' | 'manual' =
+    voiceSelectionMode === 'manual' || (!safeCharacterId && requestedVoice.length > 0)
+      ? 'manual'
+      : 'auto';
 
-  return { ok: true, cleanedText, chosenVoice, safeStyle };
+  const resolved = resolveCharacterVoice({
+    characterId: safeCharacterId,
+    language: safeLanguage,
+    voiceSelectionMode: explicitMode,
+    manualVoice: requestedVoice || undefined,
+    availableVoices: VALID_TTS_VOICES,
+  });
+
+  // Flag fallback explicitly when caller asked for an unsupported voice ID
+  const invalidManualRequested = explicitMode === 'manual' && requestedVoice.length > 0 && !hasValidExplicitVoice;
+
+  const safeStyle =
+    typeof style === 'string' && style.trim()
+      ? style.trim().slice(0, 120)
+      : resolved.ttsStyle.slice(0, 120);
+
+  return {
+    ok: true,
+    cleanedText,
+    chosenVoice: resolved.geminiVoice,
+    safeStyle,
+    characterId: resolved.characterId,
+    voicePreference: resolved.voicePreference,
+    isFallback: resolved.isFallback || invalidManualRequested,
+  };
 }
 
 // 3. Text-to-Speech (TTS) endpoint using gemini-3.8-flash-lite-tts (unary WAV)
@@ -966,7 +1028,7 @@ app.post('/api/tts', ttsRateLimiter, smallJsonParser, async (req: Request, res: 
     if (!prep.ok) {
       return res.status(prep.status).json({ error: prep.error, message: prep.message });
     }
-    const { cleanedText, chosenVoice, safeStyle } = prep;
+    const { cleanedText, chosenVoice, safeStyle, characterId, voicePreference, isFallback } = prep;
 
     const ttsAbort = createUpstreamAbortControl(res, 18000);
     let base64Audio: string | undefined;
@@ -1012,6 +1074,9 @@ app.post('/api/tts', ttsRateLimiter, smallJsonParser, async (req: Request, res: 
       audioBase64: base64Audio,
       mimeType: 'audio/wav',
       voice: chosenVoice,
+      characterId,
+      voicePreference,
+      isFallback,
     });
   } catch (err: unknown) {
     if (res.writableEnded || res.headersSent) return;
@@ -1075,7 +1140,7 @@ app.post('/api/tts/stream', ttsRateLimiter, smallJsonParser, async (req: Request
     if (!prep.ok) {
       return res.status(prep.status).json({ error: prep.error, message: prep.message });
     }
-    const { cleanedText, chosenVoice, safeStyle } = prep;
+    const { cleanedText, chosenVoice, safeStyle, characterId, voicePreference, isFallback } = prep;
 
     const responseStream = await ai.models.generateContentStream({
       model: SERVER_MODELS.tts,
@@ -1147,7 +1212,16 @@ app.post('/api/tts/stream', ttsRateLimiter, smallJsonParser, async (req: Request
       });
     }
 
-    res.write(JSON.stringify({ type: 'done', voice: chosenVoice, chunkCount }) + '\n');
+    res.write(
+      JSON.stringify({
+        type: 'done',
+        voice: chosenVoice,
+        characterId,
+        voicePreference,
+        isFallback,
+        chunkCount,
+      }) + '\n'
+    );
     res.end();
   } catch (err: unknown) {
     if (ttsAbort.isClientClosed() || res.writableEnded) return;
