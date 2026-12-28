@@ -104,14 +104,6 @@ export const STUDIO_ENVIRONMENTS: {
   icon: ENVIRONMENT_ICON_MAP[entry.id],
 }));
 
-const OUTFIT_PALETTES = [
-  { label: 'Rose Plum', color: '#8e4a62' },
-  { label: 'Warm Terracotta', color: '#b5654d' },
-  { label: 'Antique Gold', color: '#a67c37' },
-  { label: 'Walnut Espresso', color: '#5c4036' },
-  { label: 'Slate Twilight', color: '#4c4f61' },
-];
-
 const MATERIAL_TINT_SWATCHES: { label: string; hex: string }[] = [
   { label: 'Warm Ivory', hex: '#fff4ea' },
   { label: 'Dusty Rose', hex: '#e3b8c0' },
@@ -358,7 +350,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
         {[
           { id: 'characters' as const, label: 'Characters', icon: Users },
           { id: 'appearance' as const, label: 'Outfits & Style', icon: Palette },
-          { id: 'camera-expressions' as const, label: 'Motion & Camera', icon: Camera },
+          { id: 'camera-expressions' as const, label: 'Camera & Expressions', icon: Camera },
           { id: 'room' as const, label: 'Environments', icon: Sparkles },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -383,13 +375,12 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
         })}
       </div>
 
-      {/* Characters Selection & Per-Character Motion Panel */}
+      {/* Characters Selection */}
       {sectionTab === 'characters' && (
-        <section className="rounded-2xl atmiya-card p-5 shadow-xs">
+        <section className="rounded-2xl atmiya-card p-4 sm:p-5 shadow-xs">
           <CharacterSelector
             selectedCharacterId={draftAvatar.selectedCharacterId}
             glbModelPath={draftAvatar.glbModelPath}
-            characterPreferences={draftAvatar.characterPreferences}
             glbInspection={glbInspection}
             previewEmotion={previewEmotion}
             onSelectCharacter={(characterId) => {
@@ -400,17 +391,6 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                 selectedCharacterId: target.id,
                 glbModelPath: target.modelPath,
                 localGlbMigrated: true,
-              };
-              updateDraft(nextAvatar, draftRoom);
-              onApplyWardrobe(nextAvatar, draftRoom);
-            }}
-            onUpdateMotionSettings={(characterId, motionSettings) => {
-              const nextAvatar: AvatarAppearanceConfig = {
-                ...draftAvatar,
-                characterPreferences: {
-                  ...(draftAvatar.characterPreferences ?? {}),
-                  [characterId]: motionSettings,
-                },
               };
               updateDraft(nextAvatar, draftRoom);
               onApplyWardrobe(nextAvatar, draftRoom);
@@ -770,55 +750,18 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                   </div>
                 </div>
 
-                {/* Warm Frame Palette Accent & 2D Portrait Badges */}
-                <div className="pt-4 border-t border-[var(--border-hairline)] space-y-4">
-                  <div>
-                    <h3 className="text-xs font-bold text-[var(--text-primary)]">
-                      Portrait Trim &amp; Rim Accent
-                    </h3>
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      {OUTFIT_PALETTES.map((item) => {
-                        const isSelected = (draftAvatar.outfitColor || '#8e4a62') === item.color;
-                        return (
-                          <button
-                            key={item.label}
-                            type="button"
-                            onClick={() =>
-                              updateDraft(
-                                {
-                                  ...draftAvatar,
-                                  outfitColor: item.color,
-                                  outfitStyleLabel: item.label,
-                                  accentColor: item.color,
-                                },
-                                draftRoom
-                              )
-                            }
-                            className={`h-9 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-2 transition cursor-pointer ${
-                              isSelected
-                                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
-                                : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                            }`}
-                          >
-                            <span
-                              className="w-3 h-3 rounded-full border border-black/15 dark:border-white/30"
-                              style={{ backgroundColor: item.color }}
-                            />
-                            <span>{item.label}</span>
-                          </button>
-                        );
-                      })}
+                {/* 2D Portrait Overlay Accessories (only shown in 2D portrait fallback mode) */}
+                {activeType === 'custom-image' && (
+                  <div className="pt-4 border-t border-[var(--border-hairline)] space-y-2.5">
+                    <div>
+                      <h3 className="text-xs font-bold text-[var(--text-primary)]">
+                        2D Portrait Overlay Accessories
+                      </h3>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                        Shown only in 2D portrait fallback mode.
+                      </p>
                     </div>
-                  </div>
-
-                  <div>
-                    <h3 className="text-xs font-bold text-[var(--text-primary)]">
-                      2D Portrait Overlay Accessories
-                    </h3>
-                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                      Shown only in 2D portrait fallback mode.
-                    </p>
-                    <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {ACCESSORIES.map((acc) => {
                         const isSelected = (draftAvatar.accessory || 'none') === acc.id;
                         return (
@@ -843,7 +786,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                       })}
                     </div>
                   </div>
-                </div>
+                )}
               </section>
             )}
 

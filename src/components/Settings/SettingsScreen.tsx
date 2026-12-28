@@ -110,13 +110,6 @@ const PERSONALITIES: { id: CompanionPersonality; title: string; subtitle: string
   { id: 'creative', title: 'Creative Brainstormer', subtitle: 'Inventive, lateral thinking collaborator' },
 ];
 
-const APPEARANCE_PRESETS = [
-  { id: 'navy-classic', label: 'Navy Classic', outfitColor: '#1e3a5f' },
-  { id: 'ocean-blue', label: 'Ocean Blue', outfitColor: '#2563eb' },
-  { id: 'deep-indigo', label: 'Deep Indigo', outfitColor: '#4f46e5' },
-  { id: 'coral-dawn', label: 'Coral Dawn', outfitColor: '#e11d48' },
-];
-
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
   profile,
@@ -390,7 +383,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           {/* Section Nav */}
           <nav
             aria-label="Settings sections"
-            className="md:col-span-4 lg:col-span-3 flex md:flex-col gap-1.5 overflow-x-auto pb-1 md:pb-0"
+            className="md:col-span-4 lg:col-span-3 flex md:flex-col gap-1.5 overflow-x-auto pb-1 md:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {SECTIONS.map((sec) => {
               const Icon = sec.icon;
@@ -667,47 +660,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             }`}
                           />
                         </button>
-                      </div>
-
-                      {/* Companion Trim Accent */}
-                      <div className="space-y-2">
-                        <span className="text-xs font-semibold text-[var(--text-secondary)] block">
-                          Companion Accent Trim
-                        </span>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {APPEARANCE_PRESETS.map((preset) => {
-                            const active =
-                              (draftSettings.avatarConfig.outfitColor || '#1e3a5f') ===
-                              preset.outfitColor;
-                            return (
-                              <button
-                                key={preset.id}
-                                type="button"
-                                onClick={() =>
-                                  updateDraft({
-                                    avatarConfig: {
-                                      ...draftSettings.avatarConfig,
-                                      outfitColor: preset.outfitColor,
-                                      outfitStyleLabel: preset.label,
-                                      accentColor: preset.outfitColor,
-                                    },
-                                  })
-                                }
-                                className={`h-10 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-2 transition cursor-pointer ${
-                                  active
-                                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)] font-semibold'
-                                    : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                                }`}
-                              >
-                                <span
-                                  className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15 dark:border-white/25"
-                                  style={{ backgroundColor: preset.outfitColor }}
-                                />
-                                <span className="truncate">{preset.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
                       </div>
 
                       <div className="flex justify-end pt-1">
@@ -1243,12 +1195,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         }`}
                       >
                         {isApiKeyConfigured ? 'Connected' : 'API Key Not Configured'}
-                      </dd>
-                    </div>
-                    <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                      <dt className="text-[var(--text-muted)]">Chat / Voice Models</dt>
-                      <dd className="font-mono text-[11px] text-[var(--text-secondary)] break-all sm:text-right">
-                        {systemStatus.model} · {systemStatus.ttsModel}
                       </dd>
                     </div>
                   </dl>

@@ -31,6 +31,7 @@ import {
   GAME_REGISTRY,
   filterGames,
   getDailyFeaturedGame,
+  type GameAccentTone,
   type GameCategory,
 } from './gameRegistry';
 import { MemoryMatchGame } from './MemoryMatchGame';
@@ -63,6 +64,15 @@ interface GameHubProps {
 
 const TOTAL_ROOMS = ROOM_ENVIRONMENT_IDS.length;
 const NEXT_ROOM_XP_TARGET = 50;
+
+const ACCENT_HOVER_CLASS: Record<GameAccentTone, string> = {
+  plum: 'hover:border-[#8e4a62]/45 dark:hover:border-[#d094a8]/45',
+  terracotta: 'hover:border-[#b5654d]/45 dark:hover:border-[#d4896c]/45',
+  gold: 'hover:border-[#a67c37]/50 dark:hover:border-[#e6be72]/45',
+  sage: 'hover:border-[#6f8772]/45 dark:hover:border-[#9eb8a1]/45',
+  slate: 'hover:border-[#6d646b]/45 dark:hover:border-[#b8b0b6]/45',
+  rose: 'hover:border-[#b86c86]/45 dark:hover:border-[#e4b5c4]/45',
+};
 
 function formatRelativeTime(timestamp: number): string {
   const diffMin = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
@@ -163,12 +173,12 @@ export const GameHub: React.FC<GameHubProps> = ({
 
   return (
     <SubpageBackdrop>
-      <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-7">
-        {/* Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex-1 w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-7">
+        {/* Top Row: Back + Unboxed Progress Readout */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <BackPillButton label="Back" onClick={onReturnHome} />
 
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-secondary)]">
             <span className="font-semibold text-[var(--accent-ink)] tabular-nums">
               {progress.xp} XP
             </span>
@@ -184,16 +194,16 @@ export const GameHub: React.FC<GameHubProps> = ({
           </div>
         </div>
 
-        {/* Hero Greeting + Daily Featured Pick */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <div className="lg:col-span-7 flex flex-col justify-between gap-5 py-1">
+        {/* Hero Greeting + Daily Featured Game Spotlight */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+          <div className="lg:col-span-7 rounded-3xl p-5 sm:p-7 flex flex-col justify-between gap-5 border border-[var(--border-hairline)] bg-gradient-to-br from-[var(--bg-surface)] via-[var(--bg-surface)] to-[var(--accent-soft)]">
             <PageHeading
               title="Play & Win"
-              subtitle="Nine calm, replayable mini-games — play solo with Ātmiya or pass the device for local two-player rounds."
+              subtitle="Nine cozy, replayable mini-games — play solo with Ātmiya or pass the device for local two-player rounds."
             />
 
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-full overflow-hidden border border-[var(--accent-border)] bg-[var(--accent-soft)] shrink-0 flex items-center justify-center">
+            <div className="flex items-center gap-3.5 pt-1">
+              <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-[var(--accent-border)] bg-[var(--accent-soft)] shrink-0 flex items-center justify-center shadow-xs">
                 {!portraitFailed ? (
                   <img
                     src={companionPortraitUrl}
@@ -203,60 +213,69 @@ export const GameHub: React.FC<GameHubProps> = ({
                     className="w-full h-full object-cover object-top"
                   />
                 ) : (
-                  <span className="font-display text-base text-[var(--accent-ink)]">आ</span>
+                  <span className="font-display text-lg text-[var(--accent-ink)]">आ</span>
                 )}
               </div>
-              <div className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+              <div className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed min-w-0">
                 <p className="font-semibold text-[var(--text-primary)]">
                   Ready for a quick break with {companionName}?
                 </p>
-                <p>
+                <p className="mt-0.5">
                   {dailyBonusClaimed
                     ? 'Today’s featured bonus is claimed — every finished round still earns XP.'
-                    : `Try today’s featured game (${featuredGame.title}) for +10 bonus XP.`}
+                    : `Try today’s pick (${featuredGame.title}) for +10 bonus XP.`}
                 </p>
               </div>
             </div>
           </div>
 
           {/* Featured Daily Game Card */}
-          <div className="lg:col-span-5 rounded-2xl atmiya-card overflow-hidden flex flex-col">
-            <GameArtwork gameId={featuredGame.id} className="h-32 sm:h-36 w-full" />
-            <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => launchGame(featuredGame.id)}
+            className="group lg:col-span-5 text-left rounded-3xl atmiya-card-interactive overflow-hidden flex flex-col cursor-pointer active:scale-[0.99] transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          >
+            <GameArtwork
+              gameId={featuredGame.id}
+              className="h-36 sm:h-40 w-full transition-transform duration-300 motion-reduce:transition-none group-hover:scale-[1.03]"
+            />
+            <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3.5">
               <div className="space-y-1">
-                <div className="text-xs text-[var(--text-muted)]">
+                <div className="text-xs font-medium text-[var(--accent-ink)]">
                   Featured today · {featuredGame.modeLabel}
                   {!dailyBonusClaimed ? ' · +10 bonus XP' : ' · Bonus claimed'}
                 </div>
-                <h2 className="text-lg font-bold text-[var(--text-primary)] leading-snug">
+                <h2 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] leading-snug">
                   {featuredGame.title}
                 </h2>
-                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-2">
                   {featuredGame.description}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => launchGame(featuredGame.id)}
-                className="h-10 px-4 rounded-xl atmiya-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer self-start whitespace-nowrap"
-              >
-                <Play className="w-3.5 h-3.5 shrink-0" />
+              <span className="min-h-[44px] px-5 rounded-xl atmiya-btn-primary text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 self-start whitespace-nowrap">
+                <Play className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
                 <span>Play {featuredGame.title}</span>
-              </button>
+              </span>
             </div>
-          </div>
+          </button>
         </section>
 
-        {/* Search & Category Filter Controls */}
+        {/* Mobile-First Swipeable Categories & Search */}
         <section className="space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-x-auto">
+            <div
+              role="tablist"
+              aria-label="Game categories"
+              className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-0.5 px-1 sm:mx-0 sm:px-1"
+            >
               {GAME_CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
+                  role="tab"
+                  aria-selected={category === cat.id}
                   onClick={() => setCategory(cat.id)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] ${
                     category === cat.id
                       ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -269,7 +288,7 @@ export const GameHub: React.FC<GameHubProps> = ({
 
             <div className="relative w-full md:w-64 shrink-0">
               <Search
-                className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
               <input
@@ -278,14 +297,14 @@ export const GameHub: React.FC<GameHubProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search 9 games..."
                 aria-label="Search games"
-                className="w-full h-10 pl-9 pr-8 rounded-xl atmiya-input text-xs sm:text-sm"
+                className="w-full h-11 pl-10 pr-9 rounded-2xl atmiya-input text-xs sm:text-sm"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-full inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -293,7 +312,7 @@ export const GameHub: React.FC<GameHubProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
             <span className="tabular-nums">
               Showing {filteredGames.length} of {GAME_REGISTRY.length} games
             </span>
@@ -306,7 +325,7 @@ export const GameHub: React.FC<GameHubProps> = ({
 
         {/* 9-Game Responsive Grid */}
         {filteredGames.length === 0 ? (
-          <div className="rounded-2xl atmiya-card-subtle py-12 px-4 text-center space-y-3">
+          <div className="rounded-3xl atmiya-card-subtle py-12 px-4 text-center space-y-3">
             <p className="text-sm font-semibold text-[var(--text-primary)]">
               No games match “{searchQuery}”
             </p>
@@ -319,7 +338,7 @@ export const GameHub: React.FC<GameHubProps> = ({
                 setCategory('all');
                 setSearchQuery('');
               }}
-              className="h-10 px-4 rounded-xl atmiya-btn-secondary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-5 rounded-xl atmiya-btn-secondary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset filters</span>
@@ -331,17 +350,21 @@ export const GameHub: React.FC<GameHubProps> = ({
               const best = progress.bestScores[game.id];
               const isLocal2p = game.modes.includes('local-2p');
               return (
-                <BlurFade key={game.id} delayMs={Math.min(idx * 30, 210)}>
-                  <article className="group h-full rounded-2xl atmiya-card-interactive overflow-hidden flex flex-col">
+                <BlurFade key={game.id} delayMs={Math.min(idx * 25, 180)}>
+                  <article
+                    className={`group h-full rounded-3xl atmiya-card-interactive overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 ${ACCENT_HOVER_CLASS[game.accentTone]}`}
+                  >
                     <button
                       type="button"
                       onClick={() => launchGame(game.id)}
-                      className="text-left flex-1 flex flex-col cursor-pointer focus-visible:outline-none"
+                      className="text-left flex-1 flex flex-col cursor-pointer active:scale-[0.985] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]"
                     >
-                      <GameArtwork
-                        gameId={game.id}
-                        className="h-32 w-full border-b border-[var(--border-subtle)]"
-                      />
+                      <div className="overflow-hidden border-b border-[var(--border-subtle)]">
+                        <GameArtwork
+                          gameId={game.id}
+                          className="h-36 w-full transition-transform duration-300 motion-reduce:transition-none group-hover:scale-[1.04]"
+                        />
+                      </div>
                       <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
                         <div className="space-y-1.5">
                           <div className="text-xs text-[var(--text-muted)]">
@@ -356,19 +379,19 @@ export const GameHub: React.FC<GameHubProps> = ({
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs">
+                        <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)] text-xs">
                           <span className="tabular-nums text-[var(--text-muted)]">
                             {typeof best === 'number' ? (
                               <span className="font-semibold text-[var(--accent-ink)]">
                                 Best {best}
                               </span>
                             ) : (
-                              <span>{game.estimatedMinutes}</span>
+                              <span>{game.estimatedMinutes} · {game.xpRange}</span>
                             )}
                           </span>
-                          <span className="font-semibold text-[var(--accent-ink)] inline-flex items-center gap-1 whitespace-nowrap">
+                          <span className="min-h-[34px] px-3.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] group-hover:bg-[var(--accent-primary)] group-hover:text-white font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0">
                             <span>Play</span>
-                            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
                           </span>
                         </div>
                       </div>
@@ -381,8 +404,8 @@ export const GameHub: React.FC<GameHubProps> = ({
         )}
 
         {/* Progress, Achievements & Recent Scores */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
-          <div className="lg:col-span-5 rounded-2xl atmiya-card p-5 space-y-4">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 pt-1">
+          <div className="lg:col-span-5 rounded-3xl atmiya-card p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[var(--text-primary)]">Progress &amp; Badges</h2>
               <span className="text-xs text-[var(--text-muted)] tabular-nums">
@@ -399,9 +422,9 @@ export const GameHub: React.FC<GameHubProps> = ({
                     : `Next room at ${nextRoomThreshold} XP`}
                 </span>
               </div>
-              <div className="w-full h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+              <div className="w-full h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
                 <div
-                  className="h-full bg-[var(--accent-primary)] transition-all duration-300"
+                  className="h-full rounded-full bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-warm)] transition-all duration-300"
                   style={{ width: `${roomProgressPct}%` }}
                 />
               </div>
@@ -438,7 +461,7 @@ export const GameHub: React.FC<GameHubProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-7 rounded-2xl atmiya-card p-5 space-y-4">
+          <div className="lg:col-span-7 rounded-3xl atmiya-card p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[var(--text-primary)]">Recent Scores</h2>
               <span className="text-xs text-[var(--text-muted)] tabular-nums">

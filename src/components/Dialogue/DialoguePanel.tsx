@@ -167,7 +167,7 @@ export const DialoguePanel: React.FC<DialoguePanelProps> = ({
           <div
             role={chatError || voiceError || showMicDeniedBanner ? 'alert' : 'status'}
             aria-live="polite"
-            className={`absolute bottom-[calc(100%+46px)] sm:bottom-[calc(100%+48px)] inset-x-0 flex items-center justify-between gap-2 px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-2xl text-[11px] sm:text-xs atmiya-blur-fade z-30 ${
+            className={`absolute bottom-[calc(100%+54px)] sm:bottom-[calc(100%+56px)] inset-x-0 flex items-center justify-between gap-2 px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-2xl text-[11px] sm:text-xs atmiya-blur-fade z-30 ${
               chatError
                 ? 'bg-rose-50/95 dark:bg-rose-950/85 border border-rose-200 dark:border-rose-500/35 shadow-sm'
                 : voiceError || showMicDeniedBanner

@@ -27,7 +27,8 @@ import {
   CharacterMotionSettings,
   resolveCharacterOrFallback,
 } from '../Avatar/characterRegistry';
-import { PanelRightOpen, X } from 'lucide-react';
+import { PanelRightOpen, PersonStanding, ScanFace, UserRound, X } from 'lucide-react';
+import type { CameraPreset } from '../Avatar/AvatarController';
 
 interface HomeScreenProps {
   settings: CompanionSettings;
@@ -263,16 +264,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onChangeLanguage={onChangeLanguage}
                 activeCharacterName={activeCharacter.name}
                 onOpenCharacters={
-                  onSelectCharacter && onUpdateCharacterMotionSettings
-                    ? () => setIsCharactersModalOpen(true)
-                    : undefined
+                  onSelectCharacter ? () => setIsCharactersModalOpen(true) : undefined
                 }
                 onOpenSettings={onOpenSettings}
                 onRevisitOnboarding={onRevisitOnboarding}
               />
             </div>
 
-            {/* Middle Floating Overlays: Speech Bubble & Right Panel Launcher */}
+            {/* Middle Floating Overlays: Camera View Stickers, Right Panel Launcher & Speech Bubble */}
             <div className="relative flex-1 min-h-0 w-full pointer-events-none">
               {!isDesktopPanelOpen && (
                 <button
@@ -281,7 +280,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   aria-expanded={false}
                   aria-label={`Open workspace and chat with ${companionName}`}
                   title="Open Workspace & Chat"
-                  className="pointer-events-auto hidden lg:inline-flex items-center gap-2 absolute right-4 top-1/2 -translate-y-1/2 z-20 px-3.5 py-2.5 rounded-full atmiya-glass-interactive text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
+                  className="pointer-events-auto hidden lg:inline-flex items-center gap-2 absolute right-4 top-3 z-20 px-3.5 py-2 rounded-full atmiya-glass-interactive text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
                 >
                   <PanelRightOpen className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
                   <span>Workspace &amp; Chat</span>
@@ -293,12 +292,74 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </button>
               )}
 
+              {/* Floating Circular Camera View Stickers (Right edge, clear of face/body & chrome) */}
+              {avatarControllerActions.onChangeCameraPreset && (
+                <div
+                  role="group"
+                  aria-label="Character camera view controls"
+                  className="pointer-events-auto absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2 [@media(max-height:460px)]:flex-row [@media(max-height:460px)]:top-2 [@media(max-height:460px)]:translate-y-0 [@media(max-height:460px)]:right-2"
+                >
+                  {(
+                    [
+                      {
+                        id: 'full-body' as CameraPreset,
+                        label: 'Full-body view',
+                        shortLabel: 'Full',
+                        icon: PersonStanding,
+                      },
+                      {
+                        id: 'upper-body' as CameraPreset,
+                        label: 'Upper-body view',
+                        shortLabel: 'Upper',
+                        icon: UserRound,
+                      },
+                      {
+                        id: 'close-up' as CameraPreset,
+                        label: 'Close-up face view',
+                        shortLabel: 'Face',
+                        icon: ScanFace,
+                      },
+                    ] as const
+                  ).map((view) => {
+                    const Icon = view.icon;
+                    const active = avatarControllerState.cameraPreset === view.id;
+                    return (
+                      <button
+                        key={view.id}
+                        type="button"
+                        onClick={() => {
+                          avatarControllerActions.onChangeCameraPreset?.(view.id);
+                        }}
+                        aria-pressed={active}
+                        aria-label={view.label}
+                        title={view.label}
+                        className={`group relative h-10 w-10 sm:h-11 sm:w-11 max-[359px]:h-9 max-[359px]:w-9 rounded-full inline-flex items-center justify-center cursor-pointer transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                          active
+                            ? 'bg-[var(--accent-primary)] text-white shadow-md ring-2 ring-[var(--accent-border)] scale-105'
+                            : 'atmiya-glass-interactive text-[var(--text-primary)] hover:border-[var(--accent-border)]'
+                        }`}
+                      >
+                        <Icon className="w-[18px] h-[18px] sm:w-5 sm:h-5 max-[359px]:w-4 max-[359px]:h-4 shrink-0" aria-hidden="true" />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none hidden lg:block absolute right-full mr-2.5 px-2.5 py-1 rounded-lg bg-[var(--glass-bg-strong)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--text-primary)] whitespace-nowrap shadow-sm opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150"
+                        >
+                          {view.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* Frosted Greeting / Reply Bubble */}
               {speechBubbleText && (
                 <div
                   className={`pointer-events-none absolute ${
                     hasFloatingStatusStrip ? 'bottom-14' : 'bottom-2'
-                  } inset-x-0 md:inset-auto md:top-3 md:right-4 lg:right-6 z-20 flex justify-center md:justify-end px-3 md:px-0 atmiya-blur-fade`}
+                  } inset-x-0 md:inset-auto ${
+                    !isDesktopPanelOpen ? 'md:top-14' : 'md:top-3'
+                  } md:right-4 lg:right-6 z-20 flex justify-center md:justify-end px-3 md:px-0 atmiya-blur-fade`}
                 >
                   <div className="pointer-events-auto relative max-w-[min(310px,calc(100vw-1.5rem))] rounded-2xl atmiya-glass-strong text-[var(--text-primary)] px-3.5 py-2 sm:px-4 sm:py-3 text-xs sm:text-[13px] font-medium flex items-start gap-2">
                     <span className="leading-snug flex-1 min-w-0 break-words">{speechBubbleText}</span>
@@ -336,29 +397,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div ref={interactionBarWrapRef} className="w-full flex justify-center">
                 <InteractionBar
                   avatarState={avatarState}
-                  isMicMuted={isMicMuted}
-                  cameraPreset={avatarControllerState.cameraPreset}
-                  isExpressionsOpen={avatarControllerState.isExpressionsOpen}
                   onTalk={onToggleListen}
-                  onToggleMute={onToggleMute}
-                  onOpenChat={onToggleChatDrawer}
-                  onNavigatePlay={onNavigatePlay}
-                  onNavigateWardrobe={onNavigateWardrobe}
-                  onOpenCharacters={
-                    onSelectCharacter && onUpdateCharacterMotionSettings
-                      ? () => setIsCharactersModalOpen(true)
-                      : undefined
-                  }
-                  onChangeCameraPreset={avatarControllerActions.onChangeCameraPreset}
-                  onResetCamera={avatarControllerActions.onResetCamera}
-                  onToggleExpressions={
-                    avatarControllerActions.onSetExpressionsOpen
-                      ? () =>
-                          avatarControllerActions.onSetExpressionsOpen?.(
-                            !avatarControllerState.isExpressionsOpen
-                          )
-                      : undefined
-                  }
                   onQuickReaction={onQuickReaction}
                 />
               </div>
@@ -429,19 +468,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         prefersReducedMotion={prefersReducedMotion}
       />
 
-      {onSelectCharacter && onUpdateCharacterMotionSettings && (
+      {onSelectCharacter && (
         <CharacterPickerModal
           isOpen={isCharactersModalOpen}
           onClose={() => setIsCharactersModalOpen(false)}
           selectedCharacterId={settings.avatarConfig.selectedCharacterId}
           glbModelPath={settings.avatarConfig.glbModelPath}
-          characterPreferences={settings.avatarConfig.characterPreferences}
           glbInspection={avatarControllerState.glbInspection}
           previewEmotion={previewEmotion}
           onSelectCharacter={(id) => {
             onSelectCharacter(id);
           }}
-          onUpdateMotionSettings={onUpdateCharacterMotionSettings}
           onSelectPreviewEmotion={avatarControllerActions.onSelectPreviewEmotion}
           onPreviewGreeting={() => {
             setIsCharactersModalOpen(false);

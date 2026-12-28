@@ -1,7 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AVATAR_EMOTIONS,
-  AVATAR_EMOTION_LABELS,
   AvatarEmotion,
   CharacterMotionSettings,
 } from '../../types/companion';
@@ -10,23 +8,10 @@ import {
   AVATAR_CHARACTERS,
   AvatarCharacterConfig,
   AvatarCharacterId,
-  DEFAULT_CHARACTER_MOTION,
-  formatBytesCompact,
-  getMotionSettingsForCharacter,
   resolveCharacterOrFallback,
 } from './characterRegistry';
 import { getCharacterPortraitUrl } from './characterPortraits';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Hand,
-  MessageSquare,
-  RotateCcw,
-  Sliders,
-  Smile,
-  X,
-} from 'lucide-react';
+import { ArrowRight, Check, Volume2, X } from 'lucide-react';
 
 interface CharacterPortraitImageProps {
   character: AvatarCharacterConfig;
@@ -50,8 +35,8 @@ const CharacterPortraitImage: React.FC<CharacterPortraitImageProps> = ({
         role="img"
         aria-label={`${character.name} portrait preview`}
       >
-        <span className="text-3xl font-bold tracking-tight">आ</span>
-        <span className="mt-1 text-xs font-medium opacity-80">{character.shortName}</span>
+        <span className="font-display text-4xl tracking-tight">आ</span>
+        <span className="mt-1.5 text-xs font-medium opacity-85">{character.shortName}</span>
       </div>
     );
   }
@@ -67,14 +52,36 @@ const CharacterPortraitImage: React.FC<CharacterPortraitImageProps> = ({
   );
 };
 
+function getModelDisplayLabel(character: AvatarCharacterConfig): string {
+  switch (character.id) {
+    case 'atmiya-original':
+      return 'Atmiya Model';
+    case 'atmiya-b':
+      return 'Atmiyan Model B';
+    case 'atmiya-c':
+      return 'Atmiyan Model C';
+    default:
+      return character.name;
+  }
+}
+
+function getVoiceIdentityText(character: AvatarCharacterConfig): string {
+  const voiceName = character.voiceProfile.geminiVoiceByLanguage.auto;
+  const delivery =
+    character.voiceProfile.preference === 'masculine' ? 'Male voice' : 'Female voice';
+  return `${delivery} · ${voiceName}`;
+}
+
 export interface CharacterSelectorProps {
   selectedCharacterId?: string;
   glbModelPath?: string;
+  /** Kept optional for caller compatibility; Motion Settings UI has been removed. */
   characterPreferences?: Partial<Record<string, CharacterMotionSettings>>;
   glbInspection?: GlbInspectionReport | null;
   previewEmotion?: AvatarEmotion | null;
   onSelectCharacter: (characterId: AvatarCharacterId) => void;
-  onUpdateMotionSettings: (
+  /** Kept optional for caller compatibility; Motion Settings UI has been removed. */
+  onUpdateMotionSettings?: (
     characterId: AvatarCharacterId,
     settings: CharacterMotionSettings
   ) => void;
@@ -89,107 +96,82 @@ export interface CharacterSelectorProps {
 export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
   selectedCharacterId,
   glbModelPath,
-  characterPreferences,
-  glbInspection,
-  previewEmotion = null,
   onSelectCharacter,
-  onUpdateMotionSettings,
-  onSelectPreviewEmotion,
-  onPreviewGreeting,
-  onPreviewSpeaking,
   onOpenCustomize,
   onClose,
-  compact = false,
 }) => {
   const activeCharacter = useMemo(
     () => resolveCharacterOrFallback(selectedCharacterId, glbModelPath),
     [selectedCharacterId, glbModelPath]
   );
 
-  const [focusedId, setFocusedId] = useState<AvatarCharacterId>(activeCharacter.id);
-  const [showMotionPanel, setShowMotionPanel] = useState<boolean>(!compact);
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [pendingId, setPendingId] = useState<AvatarCharacterId>(activeCharacter.id);
+  const [justSelectedId, setJustSelectedId] = useState<AvatarCharacterId | null>(null);
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<Partial<Record<AvatarCharacterId, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
-    setFocusedId(activeCharacter.id);
+    setPendingId(activeCharacter.id);
   }, [activeCharacter.id]);
 
-  const focusedCharacter = useMemo(
-    () => resolveCharacterOrFallback(focusedId),
-    [focusedId]
+  useEffect(() => {
+    if (!justSelectedId) return;
+    const t = window.setTimeout(() => setJustSelectedId(null), 550);
+    return () => window.clearTimeout(t);
+  }, [justSelectedId]);
+
+  const pendingCharacter = useMemo(
+    () => resolveCharacterOrFallback(pendingId),
+    [pendingId]
   );
 
-  const activeMotion = useMemo(
-    () => getMotionSettingsForCharacter(activeCharacter.id, characterPreferences),
-    [activeCharacter.id, characterPreferences]
-  );
+  const isPendingAlreadyActive = pendingCharacter.id === activeCharacter.id;
 
-  const focusedMotion = useMemo(
-    () => getMotionSettingsForCharacter(focusedCharacter.id, characterPreferences),
-    [focusedCharacter.id, characterPreferences]
-  );
-
-  const isFocusedActive = focusedCharacter.id === activeCharacter.id;
-  const inspectionMatchesFocused =
-    Boolean(glbInspection) &&
-    glbInspection?.modelUrl.toLowerCase() === focusedCharacter.modelPath.toLowerCase();
+  const selectCard = (id: AvatarCharacterId, scrollIntoView = false) => {
+    setPendingId(id);
+    setJustSelectedId(id);
+    onSelectCharacter(id);
+    if (scrollIntoView) {
+      cardRefs.current[id]?.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  };
 
   const handleCardKeyDown = (e: React.KeyboardEvent, idx: number) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault();
       const next = AVATAR_CHARACTERS[(idx + 1) % AVATAR_CHARACTERS.length];
-      setFocusedId(next.id);
+      selectCard(next.id, true);
+      cardRefs.current[next.id]?.focus();
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
       e.preventDefault();
       const prev =
         AVATAR_CHARACTERS[(idx - 1 + AVATAR_CHARACTERS.length) % AVATAR_CHARACTERS.length];
-      setFocusedId(prev.id);
+      selectCard(prev.id, true);
+      cardRefs.current[prev.id]?.focus();
     }
   };
 
-  const updateFocusedMotion = (patch: Partial<CharacterMotionSettings>) => {
-    const base = isFocusedActive ? activeMotion : focusedMotion;
-    const next: CharacterMotionSettings = {
-      ...base,
-      ...patch,
-    };
-    onUpdateMotionSettings(focusedCharacter.id, next);
+  const handleConfirmEnter = () => {
+    if (!isPendingAlreadyActive) {
+      onSelectCharacter(pendingCharacter.id);
+    }
+    onClose?.();
   };
-
-  const resetFocusedMotion = () => {
-    onUpdateMotionSettings(focusedCharacter.id, {
-      ...DEFAULT_CHARACTER_MOTION,
-      ...focusedCharacter.defaultMotionSettings,
-    });
-  };
-
-  const blinkSupported = inspectionMatchesFocused
-    ? Boolean(glbInspection?.capabilities.hasBlinking)
-    : focusedCharacter.capabilities.supportsBlink;
-  const lipSyncSupported = inspectionMatchesFocused
-    ? Boolean(
-        glbInspection?.capabilities.hasSpeechMorphs || glbInspection?.capabilities.hasJawBone
-      )
-    : focusedCharacter.capabilities.supportsLipSync;
-  const expressionsSupported = inspectionMatchesFocused
-    ? Boolean(glbInspection?.capabilities.hasExpressionMorphs)
-    : focusedCharacter.capabilities.supportsExpressions;
-  const armGesturesSupported = inspectionMatchesFocused
-    ? Boolean(glbInspection?.capabilities.hasArmBones)
-    : focusedCharacter.capabilities.supportsArmGestures;
-
-  const isDev = import.meta.env.DEV;
 
   return (
-    <div className="w-full space-y-5 text-[var(--text-primary)]">
+    <div className="w-full space-y-4 sm:space-y-5 text-[var(--text-primary)]">
       {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1 min-w-0">
           <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--text-primary)] [text-wrap:balance]">
             Choose your companion
           </h2>
-          <p className="text-xs sm:text-[13px] text-[var(--text-muted)]">
-            Switch between three 3D characters instantly. Each keeps its own motion settings and camera framing.
+          <p className="text-xs sm:text-[13px] text-[var(--text-muted)] leading-snug">
+            Each companion keeps its own appearance, personality, and assigned voice.
           </p>
         </div>
         {onClose && (
@@ -197,416 +179,154 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close character selector"
-            className="h-10 w-10 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            className="min-h-[44px] min-w-[44px] h-11 w-11 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors active:scale-95"
           >
             <X className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      {/* Character Card Grid */}
+      {/* Mobile Swipeable Carousel / Tablet & Desktop 3-Column Grid */}
       <div
+        ref={carouselRef}
         role="radiogroup"
-        aria-label="Available 3D characters"
-        className="grid grid-cols-1 sm:grid-cols-3 gap-3.5"
+        aria-label="Available companions"
+        className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:px-0 sm:pb-0 sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible"
       >
         {AVATAR_CHARACTERS.map((character, idx) => {
-          const isActive = character.id === activeCharacter.id;
-          const isFocused = character.id === focusedCharacter.id;
+          const isSelected = character.id === pendingCharacter.id;
+          const isPulsing = justSelectedId === character.id;
+          const modelLabel = getModelDisplayLabel(character);
+          const voiceText = getVoiceIdentityText(character);
 
           return (
-            <div
+            <button
               key={character.id}
+              ref={(el) => {
+                cardRefs.current[character.id] = el;
+              }}
+              type="button"
               role="radio"
-              aria-checked={isActive}
-              tabIndex={isFocused ? 0 : -1}
+              aria-checked={isSelected}
+              tabIndex={isSelected ? 0 : -1}
               onKeyDown={(e) => handleCardKeyDown(e, idx)}
-              onClick={() => setFocusedId(character.id)}
-              className={`group rounded-2xl overflow-hidden transition-colors cursor-pointer flex flex-col border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
-                isFocused
-                  ? 'border-[var(--accent-primary)] bg-[var(--bg-elevated)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-card)] hover:border-[var(--accent-border)]'
-              }`}
+              onClick={() => selectCard(character.id, false)}
+              className={`group relative shrink-0 w-[76%] max-w-[268px] sm:w-auto sm:max-w-none snap-center text-left rounded-2xl overflow-hidden flex flex-col border transition-all duration-200 cursor-pointer active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                isSelected
+                  ? 'border-[var(--accent-primary)] bg-[var(--bg-elevated)] shadow-md ring-2 ring-[var(--accent-border)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--accent-border)]'
+              } ${isPulsing ? 'scale-[1.01]' : ''}`}
             >
-              {/* Portrait */}
-              <div className="relative aspect-[4/3] sm:aspect-[3/4] w-full overflow-hidden">
+              {/* Prominent Portrait */}
+              <div className="relative aspect-[4/5] sm:aspect-[3/4] w-full overflow-hidden bg-[var(--bg-subtle)]">
                 <CharacterPortraitImage
                   character={character}
                   className="w-full h-full transition-transform duration-300 motion-reduce:transition-none group-hover:scale-[1.03]"
                 />
                 <div
-                  className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none"
+                  className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/82 via-black/40 to-transparent pointer-events-none"
                   aria-hidden="true"
                 />
-                <div className="absolute inset-x-0 bottom-0 p-3 text-white flex items-end justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold leading-tight truncate">
-                      {character.name}
-                    </div>
-                    <div className="text-[11px] text-white/80 mt-0.5 truncate">
-                      {character.tagline}
-                    </div>
+
+                {/* Selected indicator check */}
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-3 right-3 h-7 w-7 rounded-full bg-[var(--accent-primary)] text-white shadow-md inline-flex items-center justify-center ring-2 ring-white/80"
+                  >
+                    <Check className="w-4 h-4 stroke-[2.5]" />
+                  </span>
+                )}
+
+                <div className="absolute inset-x-0 bottom-0 p-3.5 text-white space-y-0.5">
+                  <div className="text-[11px] font-medium text-white/80 leading-tight">
+                    {modelLabel}
                   </div>
-                  {isActive && (
-                    <span className="text-[11px] font-semibold text-amber-200 whitespace-nowrap shrink-0 inline-flex items-center gap-1">
-                      <Check className="w-3.5 h-3.5" />
-                      Active
-                    </span>
-                  )}
+                  <div className="text-base font-bold leading-tight truncate">
+                    {character.name}
+                  </div>
                 </div>
               </div>
 
-              {/* Card Footer */}
-              <div className="p-3 flex flex-col gap-2.5 flex-1 justify-between">
-                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
-                  <span>{character.capabilities.heightMeters.toFixed(2)} m</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{character.capabilities.morphTargetCount} morphs</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{formatBytesCompact(character.capabilities.fileSizeBytes)}</span>
-                </div>
+              {/* Compact Details Footer */}
+              <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-2">
+                  {character.description}
+                </p>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFocusedId(character.id);
-                      onSelectCharacter(character.id);
-                    }}
-                    className={`flex-1 min-h-[40px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)] border border-[var(--accent-border)]'
-                        : 'atmiya-btn-primary'
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)] truncate">
+                    <Volume2 className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" aria-hidden="true" />
+                    <span className="truncate">{voiceText}</span>
+                  </span>
+                  <span
+                    className={`font-semibold whitespace-nowrap shrink-0 ${
+                      isSelected ? 'text-[var(--accent-ink)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
-                    {isActive ? 'Selected' : 'Select'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFocusedId(character.id);
-                      setShowMotionPanel(true);
-                    }}
-                    className="min-h-[40px] px-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    Details
-                  </button>
+                    {isSelected ? 'Selected' : 'Tap'}
+                  </span>
                 </div>
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
 
-      {/* Focused Character Preview & Per-Character Motion Controls */}
-      <div className="border-t border-[var(--border-hairline)] pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-5 flex flex-col gap-3">
-          <div className="relative rounded-2xl overflow-hidden border border-[var(--border-hairline)] aspect-[16/10] lg:aspect-auto lg:flex-1 lg:min-h-[220px]">
-            <CharacterPortraitImage character={focusedCharacter} className="w-full h-full" />
-            <div
-              className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none"
-              aria-hidden="true"
-            />
-            <div className="absolute inset-x-0 bottom-0 p-4 text-white space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-base font-bold leading-tight">{focusedCharacter.name}</h3>
-                <span className="text-[11px] text-white/80 tabular-nums whitespace-nowrap">
-                  {focusedCharacter.capabilities.jointCount} bones · {focusedCharacter.capabilities.embeddedClipCount} clips
-                </span>
-              </div>
-              <p className="text-xs text-white/85 leading-relaxed line-clamp-2">
-                {focusedCharacter.description}
-              </p>
-            </div>
-          </div>
+      {/* Mobile Carousel Quick Dots */}
+      <div className="flex sm:hidden items-center justify-center gap-2" aria-label="Switch companion slide">
+        {AVATAR_CHARACTERS.map((character) => {
+          const active = character.id === pendingCharacter.id;
+          return (
+            <button
+              key={character.id}
+              type="button"
+              onClick={() => selectCard(character.id, true)}
+              aria-label={`Select ${getModelDisplayLabel(character)}`}
+              className="min-h-[32px] px-1.5 inline-flex items-center justify-center cursor-pointer"
+            >
+              <span
+                className={`h-2 rounded-full transition-all duration-200 ${
+                  active
+                    ? 'w-6 bg-[var(--accent-primary)]'
+                    : 'w-2 bg-[var(--border-hairline)] hover:bg-[var(--accent-border)]'
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
 
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--text-secondary)]">
-            <span>
-              Voice: {focusedCharacter.voiceProfile.geminiVoiceByLanguage.auto} (
-              {focusedCharacter.voiceProfile.preference === 'masculine' ? 'Masculine' : 'Feminine'})
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>Blink: {blinkSupported ? 'Yes' : 'Unavailable'}</span>
-            <span aria-hidden="true">·</span>
-            <span>Lip-sync: {lipSyncSupported ? 'Yes' : 'Unavailable'}</span>
-            <span aria-hidden="true">·</span>
-            <span>Expressions: {expressionsSupported ? 'Yes' : 'Unavailable'}</span>
-            <span aria-hidden="true">·</span>
-            <span>Gestures: {armGesturesSupported ? 'Procedural' : 'Unavailable'}</span>
-          </div>
+      {/* Primary Enter Action + Optional Customize Link */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1">
+        <div className="text-xs text-[var(--text-muted)] text-center sm:text-left truncate">
+          <span className="font-semibold text-[var(--text-primary)]">
+            {getModelDisplayLabel(pendingCharacter)}
+          </span>
+          <span aria-hidden="true" className="mx-1.5">·</span>
+          <span>{getVoiceIdentityText(pendingCharacter)}</span>
         </div>
 
-        <div className="lg:col-span-7 flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 justify-end">
+          {onOpenCustomize && (
             <button
               type="button"
-              onClick={() => setShowMotionPanel((v) => !v)}
-              aria-expanded={showMotionPanel}
-              className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)] cursor-pointer hover:text-[var(--accent-ink)] transition-colors"
+              onClick={onOpenCustomize}
+              className="min-h-[46px] px-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Sliders className="w-4 h-4 text-[var(--accent-primary)]" />
-              <span>Motion settings for {focusedCharacter.shortName}</span>
-              {showMotionPanel ? (
-                <ChevronUp className="w-4 h-4 text-[var(--text-muted)]" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />
-              )}
+              Customize
             </button>
-
-            <div className="flex items-center gap-2">
-              {!isFocusedActive && (
-                <button
-                  type="button"
-                  onClick={() => onSelectCharacter(focusedCharacter.id)}
-                  className="min-h-[36px] px-3 rounded-lg atmiya-btn-primary text-xs font-semibold cursor-pointer whitespace-nowrap"
-                >
-                  Switch to {focusedCharacter.shortName}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={resetFocusedMotion}
-                className="min-h-[36px] px-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset</span>
-              </button>
-            </div>
-          </div>
-
-          {showMotionPanel && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] cursor-pointer min-h-[44px]">
-                  <span className="text-xs font-medium text-[var(--text-primary)]">
-                    Idle breathing &amp; sway
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={focusedMotion.idleEnabled}
-                    onChange={(e) => updateFocusedMotion({ idleEnabled: e.target.checked })}
-                    className="w-4 h-4 accent-[var(--accent-primary)] cursor-pointer"
-                  />
-                </label>
-
-                <label
-                  className={`flex items-center justify-between gap-3 py-2.5 px-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] min-h-[44px] ${
-                    blinkSupported ? 'cursor-pointer' : 'opacity-55 cursor-not-allowed'
-                  }`}
-                  title={
-                    blinkSupported
-                      ? 'Automatic natural eye blinking'
-                      : 'This character model has no blink morph targets'
-                  }
-                >
-                  <span className="text-xs font-medium text-[var(--text-primary)]">
-                    Auto eye blinking
-                  </span>
-                  <input
-                    type="checkbox"
-                    disabled={!blinkSupported}
-                    checked={blinkSupported && focusedMotion.autoBlinkEnabled}
-                    onChange={(e) => updateFocusedMotion({ autoBlinkEnabled: e.target.checked })}
-                    className="w-4 h-4 accent-[var(--accent-primary)] cursor-pointer disabled:cursor-not-allowed"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <label
-                      htmlFor={`motion-intensity-${focusedCharacter.id}`}
-                      className="font-medium text-[var(--text-secondary)]"
-                    >
-                      Motion intensity
-                    </label>
-                    <span className="font-semibold text-[var(--text-primary)] tabular-nums">
-                      {Math.round(focusedMotion.motionIntensity * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    id={`motion-intensity-${focusedCharacter.id}`}
-                    type="range"
-                    min={0}
-                    max={1.5}
-                    step={0.05}
-                    value={focusedMotion.motionIntensity}
-                    disabled={!focusedMotion.idleEnabled}
-                    onChange={(e) =>
-                      updateFocusedMotion({ motionIntensity: parseFloat(e.target.value) })
-                    }
-                    className="w-full accent-[var(--accent-primary)] disabled:opacity-45 cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <label
-                      htmlFor={`animation-speed-${focusedCharacter.id}`}
-                      className="font-medium text-[var(--text-secondary)]"
-                    >
-                      Animation speed
-                    </label>
-                    <span className="font-semibold text-[var(--text-primary)] tabular-nums">
-                      {focusedMotion.animationSpeed.toFixed(2)}×
-                    </span>
-                  </div>
-                  <input
-                    id={`animation-speed-${focusedCharacter.id}`}
-                    type="range"
-                    min={0.5}
-                    max={1.6}
-                    step={0.05}
-                    value={focusedMotion.animationSpeed}
-                    onChange={(e) =>
-                      updateFocusedMotion({ animationSpeed: parseFloat(e.target.value) })
-                    }
-                    className="w-full accent-[var(--accent-primary)] cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {(onPreviewGreeting || onPreviewSpeaking || onOpenCustomize) && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {onPreviewGreeting && (
-                    <button
-                      type="button"
-                      disabled={!armGesturesSupported}
-                      onClick={() => {
-                        if (!isFocusedActive) onSelectCharacter(focusedCharacter.id);
-                        onPreviewGreeting();
-                      }}
-                      className="min-h-[40px] px-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors whitespace-nowrap"
-                    >
-                      <Hand className="w-3.5 h-3.5 text-[var(--accent-warm)]" />
-                      <span>Preview greeting</span>
-                    </button>
-                  )}
-                  {onPreviewSpeaking && (
-                    <button
-                      type="button"
-                      disabled={!lipSyncSupported}
-                      onClick={() => {
-                        if (!isFocusedActive) onSelectCharacter(focusedCharacter.id);
-                        onPreviewSpeaking();
-                      }}
-                      className="min-h-[40px] px-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors whitespace-nowrap"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                      <span>Preview speaking</span>
-                    </button>
-                  )}
-                  {onOpenCustomize && (
-                    <button
-                      type="button"
-                      onClick={onOpenCustomize}
-                      className="min-h-[40px] px-3.5 rounded-xl text-xs font-semibold text-[var(--accent-ink)] hover:underline cursor-pointer whitespace-nowrap"
-                    >
-                      More customization
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {onSelectPreviewEmotion && expressionsSupported && (
-                <div className="space-y-2 pt-2 border-t border-[var(--border-hairline)]">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5">
-                      <Smile className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                      <span>Test facial expressions</span>
-                    </span>
-                    {previewEmotion && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectPreviewEmotion(null)}
-                        className="text-[11px] font-medium text-[var(--accent-ink)] hover:underline cursor-pointer"
-                      >
-                        Reset expression
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {AVATAR_EMOTIONS.filter((expr) =>
-                      inspectionMatchesFocused && glbInspection
-                        ? glbInspection.supportedExpressions[expr]
-                        : focusedCharacter.supportedEmotionsHint.includes(expr)
-                    )
-                      .slice(0, 10)
-                      .map((expr) => {
-                        const isOn = previewEmotion === expr;
-                        return (
-                          <button
-                            key={expr}
-                            type="button"
-                            onClick={() => {
-                              if (!isFocusedActive) onSelectCharacter(focusedCharacter.id);
-                              onSelectPreviewEmotion(isOn ? null : expr);
-                            }}
-                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                              isOn
-                                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                                : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)]'
-                            }`}
-                          >
-                            {AVATAR_EMOTION_LABELS[expr]}
-                          </button>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
-
-              <div className="text-[11px] text-[var(--text-muted)] space-y-1 pt-1">
-                {focusedCharacter.capabilities.notes.map((note) => (
-                  <p key={note} className="leading-snug">
-                    {note}
-                  </p>
-                ))}
-              </div>
-
-              {isDev && (
-                <div className="pt-2 border-t border-[var(--border-hairline)]">
-                  <button
-                    type="button"
-                    onClick={() => setShowDiagnostics((v) => !v)}
-                    aria-expanded={showDiagnostics}
-                    className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Model diagnostics</span>
-                    {showDiagnostics ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                  {showDiagnostics && (
-                    <div className="mt-2 p-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[11px] text-[var(--text-secondary)] space-y-1 tabular-nums">
-                      <div>
-                        Asset: {focusedCharacter.fileName} ({formatBytesCompact(focusedCharacter.capabilities.fileSizeBytes)} optimized from {formatBytesCompact(focusedCharacter.capabilities.rawSourceSizeBytes)})
-                      </div>
-                      <div>
-                        Bounds: {focusedCharacter.capabilities.widthMeters.toFixed(3)} m × {focusedCharacter.capabilities.heightMeters.toFixed(3)} m × {focusedCharacter.capabilities.depthMeters.toFixed(3)} m
-                      </div>
-                      <div>
-                        Rig: {focusedCharacter.capabilities.rigProfile} · {focusedCharacter.capabilities.meshCount} meshes · {focusedCharacter.capabilities.vertexCount.toLocaleString()} verts · {focusedCharacter.capabilities.jointCount} joints ({focusedCharacter.capabilities.secondaryBoneCount} secondary)
-                      </div>
-                      <div>
-                        Morphs: {focusedCharacter.capabilities.morphTargetCount} ({focusedCharacter.morphMappingProfile}) · Embedded clips: {focusedCharacter.capabilities.embeddedClipCount}
-                      </div>
-                      {inspectionMatchesFocused && glbInspection && (
-                        <div>
-                          Live inspection: {glbInspection.meshes.length} meshes · {glbInspection.bones.length} bones · {glbInspection.morphTargets.length} morphs · {glbInspection.animations.length} clips
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           )}
+          <button
+            type="button"
+            onClick={handleConfirmEnter}
+            className="flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl atmiya-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap active:scale-[0.985] transition-transform"
+          >
+            <span>
+              {onClose ? `Continue with ${pendingCharacter.shortName}` : `Using ${pendingCharacter.shortName}`}
+            </span>
+            {onClose && <ArrowRight className="w-4 h-4 shrink-0" />}
+          </button>
         </div>
       </div>
     </div>
@@ -639,13 +359,18 @@ export const CharacterPickerModal: React.FC<CharacterPickerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Choose companion character"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/55 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/55 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] shadow-2xl p-5 sm:p-6"
+        className="w-full max-w-4xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl atmiya-modal bg-[var(--bg-surface)] px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Mobile sheet drag indicator */}
+        <div
+          aria-hidden="true"
+          className="sm:hidden w-10 h-1.5 rounded-full bg-[var(--border-hairline)] mx-auto mb-3"
+        />
         <CharacterSelector {...rest} onClose={onClose} />
       </div>
     </div>
